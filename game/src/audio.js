@@ -1,6 +1,7 @@
 // Tideglass sound: everything is synthesized with WebAudio — no audio files.
 // Rain and wind are filtered noise, the fire crackles at random, and every
-// puzzle action has its own little mechanical voice (key, valve, pour, match).
+// puzzle action has its own little mechanical voice (key, valve, pour, match,
+// wireless static, the buoy's bell, a signal flare whooshing skyward).
 
 let ctx = null;
 let master = null;
@@ -121,4 +122,7 @@ export const sfx = {
   horn() { tone(174, 1.6, 0.09, 'sawtooth'); tone(261, 1.6, 0.05, 'sawtooth'); tone(174, 1.4, 0.07, 'sawtooth', null, 1.9); },
   chime() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.7, 0.055, 'triangle', null, i * 0.13)); },
   thunder() { noiseBurst(1.8, 0.1, 120, 'lowpass'); },
+  radio() { noiseBurst(0.5, 0.045, 2800, 'highpass'); tone(1180, 0.09, 0.03, 'sine', null, 0.32); noiseBurst(0.3, 0.03, 2400, 'highpass', 0.45); },
+  bell() { [1568, 2093].forEach((f, i) => tone(f, 0.9, 0.04, 'sine', null, i * 0.42)); },
+  flare() { noiseBurst(1.1, 0.09, 1400); tone(420, 0.9, 0.035, 'sawtooth', 1500); noiseBurst(0.7, 0.05, 3200, 'highpass', 0.5); },
 };
