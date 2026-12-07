@@ -1,7 +1,8 @@
 // Tideglass — The Keeper's Last Light: a painted point-and-click adventure
-// in three scenes (keeper's cottage, lamp room, storm jetty) with a branching
-// wireless conversation, a buoy-and-flare signal chain and a twelve-step
-// journal (Node 22, standard library only). The game is this directory's game/ folder,
+// in four scenes (keeper's cottage, lamp room, storm jetty, boathouse chart
+// room) with a branching wireless conversation, a twine-splice buoy-and-flare
+// signal chain, a tide clock, hidden keepsakes, achievements, a fast-travel
+// map, save/load and a thirteen-step journal (Node 22, standard library only). The game is this directory's game/ folder,
 // plain static files a desktop browser loads offline (game/index.html and its
 // ES modules, no library and no network request), and this program hands it
 // in: it copies game/ and screenshots/ from beside this file to /output and
