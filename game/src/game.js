@@ -1,16 +1,20 @@
 // Tideglass — The Keeper's Last Light.
-// A complete point-and-click adventure in two painted rooms. Storm tide is at
+// A complete point-and-click adventure in three painted scenes: the keeper's
+// cottage, the lamp room, and the storm jetty outside. Storm tide is at
 // midnight, the mail ship Petrel is feeling her way toward the rocks, and the
 // beacon is dark: salt-fogged lens, bone-dry reservoir, rusty valve. Wren the
-// keeper (and Miso the cat, supervising) has one puzzle chain to solve:
+// keeper (and Miso the cat, supervising) has one interlocking chain to solve:
 //   brass key -> cabinet -> lens cloth
 //   wrench    -> rusty valve -> fill the oil can -> fill the reservoir
+//   radio     -> branching talk with Capt. Mara aboard the Petrel
+//   jetty     -> launch the channel buoy -> fire the signal flare
 //   cloth     -> polish the lens          matches -> light the lamp
 // Mouse: click to walk and interact, click an item then a hotspot to use it
-// there. Keyboard: arrows/A,D walk, Tab cycles hotspots, Enter interacts,
-// L/U/T pick Look/Use/Talk, 1-5 pick items, H hint, J journal, M mute.
+// there; dialogue choices are clickable buttons. Keyboard: arrows/A,D walk,
+// Tab cycles hotspots, Enter interacts, L/U/T pick Look/Use/Talk, 1-6 pick
+// items (or a dialogue choice while one is open), H hint, J journal, M mute.
 
-import { drawCottage, drawLampRoom, drawWren, drawPortrait, drawItemIcon, SCENE_TOP, SCENE_BOTTOM } from './art.js';
+import { drawCottage, drawLampRoom, drawJetty, drawWren, drawPortrait, drawItemIcon, SCENE_TOP, SCENE_BOTTOM } from './art.js';
 import { ensureAudio, toggleMute, isMuted, sfx } from './audio.js';
 
 const W = 1280, H = 480;
@@ -36,6 +40,7 @@ const ITEMS = {
   wrench: { name: 'Wrench', desc: 'Adjustable, oiled, beloved. The answer to most of life’s rusty questions.' },
   cloth: { name: 'Lens Cloth', desc: 'Chamois-soft, kept folded in the stores. Nothing else may touch the glass.' },
   matches: { name: 'Matches', desc: 'Storm matches, the fat kind that light in a gale and judge you while doing it.' },
+  flare: { name: 'Signal Flare', desc: 'A red signal flare from the jetty crate. One bright shout, in the language every sailor reads: here is the channel, steer for me.' },
 };
 
 function freshState() {
@@ -55,7 +60,10 @@ function freshState() {
       chartRead: false, gotWrench: false, cabinetOpen: false, gotCloth: false,
       gotMatches: false, valveOpen: false, oilFull: false, lensClean: false,
       reservoirFull: false, lit: false, visitedLamp: false,
+      radioed: false, visitedJetty: false, buoyLaunched: false,
+      gotFlare: false, signalled: false,
     },
+    choice: null,
     wren: { x: 560, feetY: 362, facing: 1, walking: false, phase: 0, targetX: null, pending: null },
     mouse: { x: 640, y: 240, inside: false },
     hover: null,
@@ -94,16 +102,81 @@ function advanceDialogue() {
   return true;
 }
 
+// Branching dialogue: a prompt with 2-3 clickable (or number-key) replies.
+// Each option speaks its own lines, then may open a follow-up choice.
+function openChoice(prompt, options) {
+  S.choice = { prompt, options };
+  sfx.page();
+}
+function pickChoice(i) {
+  const ch = S.choice;
+  if (!ch || !ch.options[i]) return;
+  S.choice = null;
+  S.moves++;
+  sfx.click();
+  ch.options[i].run();
+}
+function choiceRect(i, n) {
+  return { x: 390, y: 386 - 44 - n * 40 + i * 40, w: 500, h: 34 };
+}
+
+// The wireless set: Capt. Mara Venn aboard the Petrel, through static.
+function radioTalk() {
+  const f = S.flags;
+  sfx.radio();
+  if (!f.radioed) {
+    say('Capt. Mara', '—kssh— …any station, any station, this is mail ship Petrel. Our compass is spinning like a top and the rocks are —kssh— close. Over.');
+    openChoice('Answer the Petrel — choose what Wren says:', [
+      { label: '“Petrel, Petrel — Tideglass calling. Wren here. I read you.”', run: () => {
+        f.radioed = true;
+        say('Wren', 'Petrel, Petrel — Tideglass calling. Wren here, Mara. I read you through the static.');
+        say('Capt. Mara', 'Wren! Thank the tide. Your light is dark, love, and the channel buoys have torn loose. I am steering by guess and wedding oranges.');
+        say('Wren', 'Then hear my plan: I launch the spare channel buoy off the jetty, fire a red flare over it so you can fix the channel, then light the great lens. Steer for the flare, then ride the beam.');
+        say('Capt. Mara', 'Buoy, flare, beam. Copy that. We will hold her off the rocks as long as the sea lets us. Hurry, keeper. Over.');
+      } },
+      { label: '“Mara — how close are the rocks? Give it to me straight.”', run: () => {
+        f.radioed = true;
+        say('Wren', 'Mara — how close are the rocks? Give it to me straight, no sailor’s varnish.');
+        say('Capt. Mara', 'Straight, then: close enough to hear them. Compass gone mad, channel buoys torn loose, and your beacon dark as a pocket.');
+        say('Wren', 'Then we make a new channel mark. Spare buoy off the jetty, red flare over it, then the great lens. Steer for the flare, Mara.');
+        say('Capt. Mara', 'Buoy, flare, beam — aye. Holding her off the teeth till your light walks the water. Over.');
+      } },
+      { label: '“Hold your course. You will have a light, I swear it.”', run: () => {
+        f.radioed = true;
+        say('Wren', 'Hold your course, Petrel. You will have a light — keeper’s oath, and Miso as witness.');
+        say('Capt. Mara', 'A keeper’s oath and a cat. The two surest things on this coast. But Wren — the channel buoys are gone. A beam alone shows the rocks, not the road between them.');
+        say('Wren', 'Then first the spare buoy off the jetty and a red flare over it, so you can fix the channel. Then the lens. Watch for red, then gold.');
+        say('Capt. Mara', 'Red, then gold. Copy. We are watching, keeper. Over.');
+      } },
+    ]);
+    return;
+  }
+  say('Capt. Mara', f.signalled
+    ? '—kssh— Flare sighted, Wren! We have the channel fixed. Now give us the great light and we will ride it home. Over.'
+    : '—kssh— Tideglass, Petrel. Still holding her off the rocks, still watching for red over the channel. Over.');
+  openChoice('Reply to the Petrel:', [
+    { label: '“Buoy, flare, beam — in that order. Stand by.”', run: () => {
+      say('Wren', 'Buoy, flare, beam — in that order, Mara. Stand by and keep her bow to the sea.');
+      say('Capt. Mara', 'Standing by. The oranges send their regards and ask you to hurry. Over.');
+    } },
+    { label: '“How are the wedding oranges holding up?”', run: () => {
+      say('Wren', 'Serious question, Captain: how are the wedding oranges holding up?');
+      say('Capt. Mara', 'Bruised, brave, and rolling about the hold like cannonballs. Save the ship, Wren, and the first orange is yours. Over.');
+    } },
+  ]);
+}
+
 // ----------------------------------------------------------------- objective
 function stepsDone() {
   const f = S.flags;
-  return [f.gotWrench, f.gotCloth, f.gotMatches, f.valveOpen, f.oilFull, f.lensClean, f.reservoirFull]
+  return [f.gotWrench, f.gotCloth, f.gotMatches, f.valveOpen, f.oilFull, f.lensClean, f.reservoirFull, f.buoyLaunched, f.signalled]
     .filter(Boolean).length;
 }
 function objective() {
   const f = S.flags;
   if (f.lit) return 'The Petrel is safe. Keeper’s work, done properly.';
-  if (f.lensClean && f.reservoirFull) return 'Light the lamp — matches, Wren. Now.';
+  if (f.lensClean && f.reservoirFull && f.signalled) return 'Light the lamp — matches, Wren. Now.';
+  if (f.lensClean && f.reservoirFull && !f.signalled) return 'Lens ready — but Mara needs the jetty flare first.';
   if (f.reservoirFull && !f.lensClean) return 'Polish the salt-fog off the lens with the cloth.';
   if (f.lensClean && !f.reservoirFull) return f.oilFull ? 'Pour the oil into the reservoir.' : 'The lens is clean. Now the reservoir needs oil.';
   if (f.oilFull) return 'Carry the full can up to the lamp room.';
@@ -127,7 +200,11 @@ function hint() {
   if (!f.gotMatches) return say('Wren', 'Upstairs, on the stool by the reservoir: the storm matches. I put them there. Past Wren is a genius.');
   if (!f.lensClean) return say('Wren', 'Cloth on glass, small circles, no shortcuts. Grandfather is watching from the mantel photo.');
   if (!f.reservoirFull) return say('Wren', 'Full can into the reservoir. Mind the gauge — full to the brim, not a drop on the deck.');
-  return say('Wren', 'Clean lens, full reservoir, matches in hand. Strike one and give the Petrel her road home.');
+  if (!f.radioed) return say('Wren', 'The wireless set under the harbour window — talk to Mara before I light anything. She knows what the channel needs.');
+  if (!f.buoyLaunched) return say('Wren', 'Out the gallery door to the jetty: tie off and launch the spare channel buoy. Red flare after, beam last.');
+  if (!f.gotFlare) return say('Wren', 'The flare crate on the jetty, by the signal post. One red shout, straight over the buoy.');
+  if (!f.signalled) return say('Wren', 'Flare in hand, buoy riding the channel. Fire the flare from the signal post so Mara can fix her course.');
+  return say('Wren', 'Clean lens, full reservoir, flare seen, matches in hand. Strike one and give the Petrel her road home.');
 }
 
 // ------------------------------------------------------------------ hotspots
@@ -159,10 +236,25 @@ function goScene(scene, x, facing) {
   sfx.creak();
 }
 
+function fireFlare() {
+  const f = S.flags;
+  if (f.signalled) return say('Wren', 'One flare was the signal. A second would just be showing off for the gulls.');
+  if (!f.buoyLaunched) { sfx.denied(); return say('Wren', 'Not yet — a flare over open water marks nothing. Launch the channel buoy first, then fire over it.'); }
+  f.signalled = true;
+  S.selected = null;
+  S.inventory = S.inventory.filter((id) => id !== 'flare');
+  sfx.flare();
+  setTimeout(() => { sfx.horn(); }, 900);
+  say('Wren', 'Up you go — red over the channel, bright as a shout. See it, Mara. See it and steer.');
+  say('Capt. Mara', '—kssh— FLARE SIGHTED, Tideglass! Channel fixed, bow coming round. Now the great light, Wren, and we ride it home. Over!');
+  say('Wren', 'Copy that, Petrel. One beam, coming up. Hold her steady.');
+}
+
 function lightTheLamp() {
   const f = S.flags;
   if (!f.lensClean) { sfx.denied(); return say('Wren', 'Not yet — light through salt-fog is just a rumour. Polish the lens first.'); }
   if (!f.reservoirFull) { sfx.denied(); return say('Wren', 'The reservoir is bone dry. A match here would light nothing but my optimism.'); }
+  if (!f.signalled) { sfx.denied(); return say('Wren', 'Wait — a beam shows Mara the rocks, not the road between them. Buoy launched, red flare over it, then this. Gallery door, out to the jetty.'); }
   f.lit = true;
   S.won = true;
   S.winAt = performance.now();
@@ -172,6 +264,7 @@ function lightTheLamp() {
   say('Wren', 'There she goes… come on, old girl. Shine.');
   say('Narrator', 'The great lens wakes. A road of light unrolls across the black water, straight to the Petrel’s bow.');
   say('Petrel', '— two long blasts of the horn, which in sailor means: seen you, thank you, coming home. —');
+  say('Capt. Mara', '—kssh— Beam sighted, buoy abeam, channel clear. Tideglass, you beautiful stubborn keeper — the oranges are saved. Over and out.');
   say('Wren', 'Any time, old friend. Miso! Cocoa. And you may have the good chair. You have earned it by supervising.');
 }
 
@@ -240,6 +333,12 @@ const HOTSPOTS = [
       ? 'There she is — the Petrel, riding our light straight past the rocks. Wedding oranges: saved.'
       : 'Black water, white teeth of rock, and out there the Petrel’s portholes, feeling for a light that is not lit. Hurry, Wren.'),
     use: function () { this.look(); } },
+  { id: 'radio', scene: 'cottage', x: 848, y: 262, w: 158, h: 76, standX: 928, label: 'Wireless Set',
+    look: () => say('Wren', S.flags.radioed
+      ? 'The wireless, still warm, valves glowing amber. Mara’s voice lives in there now, between the static.'
+      : 'Grandad’s wireless set, valves glowing. If the Petrel has anything to say tonight, she will say it through this box.'),
+    talk: () => radioTalk(),
+    use: () => radioTalk() },
   { id: 'drum', scene: 'cottage', x: 1028, y: 168, w: 126, h: 168, standX: 1002, label: 'Oil Drum & Valve',
     look: () => say('Wren', S.flags.valveOpen
       ? 'Valve open, oil ready. The drum smells of 1897 and good decisions.'
@@ -316,7 +415,9 @@ const HOTSPOTS = [
       if (!f.lensClean) { sfx.denied(); return say('Wren', 'Bare hands on the great glass? Rule one says no. The lens cloth is in the stores downstairs.'); }
       if (f.reservoirFull && S.inventory.includes('matches')) {
         S.selected = 'matches';
-        return say('Wren', 'Clean glass, full reservoir. Matches selected — click the lens once more and light her.');
+        return say('Wren', f.signalled
+          ? 'Clean glass, full reservoir, flare seen. Matches selected — click the lens once more and light her.'
+          : 'Clean glass, full reservoir — but Mara still needs the buoy and red flare off the jetty first. Gallery door, keeper.');
       }
       say('Wren', f.reservoirFull ? 'Ready but for a flame. The storm matches are on the stool.' : 'Clean and waiting. Now she wants oil in the reservoir.');
     },
@@ -368,11 +469,75 @@ const HOTSPOTS = [
         takeItem('matches', 'Storm matches. Fat, stubborn, and exactly what a dark beacon fears most.');
       } else say('Wren', 'Rope and wicks. Useful tomorrow; tonight I need fire, and fire is in my pocket.');
     } },
-  { id: 'gallery', scene: 'lamp', x: 1032, y: 62, w: 222, h: 276, standX: 1150, label: 'Gallery Window',
+  { id: 'gallery', scene: 'lamp', x: 1032, y: 62, w: 222, h: 276, standX: 1150, label: 'Gallery Door to Jetty',
     look: () => say('Wren', S.flags.lit
       ? 'Our beam, walking the water like it owns it. The rocks look almost apologetic.'
-      : 'The whole storm, pressed against the glass. Somewhere out there, a ship is listening for light.'),
+      : 'The gallery door, and beyond it the cliff steps down to the jetty. The whole storm is pressed against the glass, asking to be let in.'),
     talk: () => { sfx.meow(); say('Narrator', 'The gull on the sill regards you. “Squawk,” it says, in the tone of a harbourmaster. It is not wrong.'); },
+    use: () => {
+      goScene('jetty', 318, 1);
+      if (!S.flags.visitedJetty) {
+        S.flags.visitedJetty = true;
+        say('Wren', 'The jetty. Rain like thrown gravel, the Petrel’s lights swinging out there — and the spare channel buoy, the flare crate and the signal post, all waiting their turn.');
+      }
+    } },
+
+  // ------------------------------------------------------- the storm jetty
+  { id: 'jetty-door', scene: 'jetty', x: 96, y: 196, w: 104, h: 146, standX: 252, label: 'Lighthouse Door',
+    look: () => say('Wren', 'Home. Four generations of keepers have slammed this door against exactly this weather.'),
+    use: () => goScene('lamp', 1146, -1) },
+  { id: 'crate', scene: 'jetty', x: 372, y: 252, w: 128, h: 92, standX: 470, label: 'Flare Crate',
+    look: () => say('Wren', S.flags.gotFlare
+      ? 'The rest of the flares are damp through. One good red shout was all the crate had left in it.'
+      : 'The signal crate, stencilled FLARE — KEEP DRY, which in this weather is optimism in paint. One dry flare left, by the feel of it.'),
+    use: () => {
+      if (!S.flags.gotFlare) {
+        S.flags.gotFlare = true;
+        takeItem('flare', 'One signal flare, dry as a sermon. Buoy first, then this over the channel, then the beam. Mara is watching for red.');
+      } else say('Wren', 'Damp flares and a label that says KEEP DRY. The crate has done its one brave thing tonight.');
+    } },
+  { id: 'buoy', scene: 'jetty', x: 536, y: 216, w: 168, h: 128, standX: 622, label: 'Rope & Channel Buoy',
+    look: () => say('Wren', S.flags.buoyLaunched
+      ? 'There she rides, bell clanging, lamp blinking over the safe water. The channel has a mark again.'
+      : 'The spare channel buoy: orange, bell-topped, and heavy as a church. Rope it to the bollard and heave it into the channel, and Mara has a road.'),
+    use: () => {
+      if (!S.flags.buoyLaunched) {
+        S.flags.buoyLaunched = true;
+        sfx.squeak();
+        setTimeout(() => { sfx.glug(); sfx.bell(); }, 500);
+        say('Wren', 'Rope round the bollard, shoulder to the buoy — heave! …There. Bell ringing, lamp blinking, right over the safe water. Now the flare, so Mara sees it.');
+      } else say('Wren', 'Riding true and ringing like it means it. The channel is marked; the flare is next.');
+    } },
+  { id: 'signal', scene: 'jetty', x: 742, y: 128, w: 104, h: 216, standX: 792, label: 'Signal Post',
+    look: () => say('Wren', S.flags.signalled
+      ? 'The signal post, flare-smoke still curling off it. Red over the channel — Mara has her fix.'
+      : 'The old signal post at the jetty’s end: lantern, flag halyard, and the best view of the channel a keeper could ask for.'),
+    talk: () => say('Wren', '“Ready when you are.” The post says nothing. Posts are like that; it is why we trust them.'),
+    use: () => {
+      const f = S.flags;
+      if (f.signalled) return say('Wren', 'Signal sent and seen. The rest of the night belongs to the great lens.');
+      if (!f.buoyLaunched) { sfx.denied(); return say('Wren', 'A flare here marks nothing until the buoy is riding the channel. Rope and buoy first — just behind me.'); }
+      if (!f.gotFlare) { sfx.denied(); return say('Wren', 'Empty hands, empty sky. The flare crate by the lighthouse path has one dry flare left.'); }
+      S.selected = 'flare';
+      say('Wren', 'Flare selected. Click the signal post once more and send Mara her red shout.');
+    },
+    useItem: { flare: () => fireFlare() } },
+  { id: 'petrel', scene: 'jetty', x: 884, y: 104, w: 360, h: 168, standX: 900, label: 'The Mail Ship Petrel',
+    look: () => say('Wren', S.flags.lit
+      ? 'There she goes, riding our light straight past the rocks, horn still warm. Wedding oranges: saved.'
+      : S.flags.signalled
+        ? 'Her bow is coming round toward the buoy, portholes swinging. She has the channel. Now she needs the beam.'
+        : 'The Petrel, pitching hard, bow swinging toward the rocks, portholes lit like a row of held breaths. She is closer than I would like. Much closer.'),
+    talk: () => {
+      sfx.horn();
+      say('Wren', 'PETREL! TIDEGLASS! WATCH FOR RED OVER THE CHANNEL!');
+      say('Petrel', '— one short blast, lost in the wind. Whether she heard, the sea is not saying. The wireless would carry better. —');
+    },
+    use: function () { this.look(); },
+    useItem: { flare: () => fireFlare() } },
+  { id: 'gulls', scene: 'jetty', x: 250, y: 74, w: 300, h: 110, standX: 360, label: 'Storm Gulls',
+    look: () => say('Wren', 'The gulls are riding the gale like it owes them money. Even the storm is somebody’s playground.'),
+    talk: () => { sfx.meow(); say('Narrator', '“Squawk,” say the gulls, in chorus, in the tone of harbourmasters everywhere. It is not wrong.'); },
     use: function () { this.look(); } },
 ];
 
@@ -437,8 +602,8 @@ const topButtons = [
   { id: 'journal', label: 'Journal', x: 1080, y: 5, w: 76, h: 24 },
   { id: 'sound', label: 'Sound', x: 1162, y: 5, w: 62, h: 24 },
 ];
-const SLOT = 72, SLOT_GAP = 8;
-function slotRect(i) { return { x: 1280 - 16 - 5 * SLOT - 4 * SLOT_GAP + i * (SLOT + SLOT_GAP), y: 402, w: SLOT, h: 66 }; }
+const SLOT = 64, SLOT_GAP = 7, SLOTS = 6;
+function slotRect(i) { return { x: 1280 - 14 - SLOTS * SLOT - (SLOTS - 1) * SLOT_GAP + i * (SLOT + SLOT_GAP), y: 402, w: SLOT, h: 66 }; }
 
 function itemName(id) {
   if (id === 'oilcan') return S.flags.oilFull ? 'Full Oil Can' : 'Empty Oil Can';
@@ -526,14 +691,14 @@ function drawBottomBar(t) {
     c.font = '700 14px Georgia, serif';
     c.fillText(d.current.who.toUpperCase(), 100, 410);
     const shown = d.current.text.slice(0, Math.floor(d.chars));
-    const lines = wrapText(shown, 648, '15.5px Georgia, serif').slice(0, 2);
+    const lines = wrapText(shown, 700, '15.5px Georgia, serif').slice(0, 2);
     c.fillStyle = '#eef2f7';
     c.font = '15.5px Georgia, serif';
     lines.forEach((line, i) => c.fillText(line, 100, 430 + i * 18));
     if (d.chars >= d.current.text.length) {
       c.fillStyle = `rgba(242,212,146,${0.55 + 0.45 * Math.sin(t * 4)})`;
       c.font = '700 13px Georgia, serif';
-      c.fillText(d.queue.length ? '▸ more' : '▸', 700, 468);
+      c.fillText(d.queue.length ? '▸ more' : '▸', 792, 468);
     }
   } else {
     drawPortrait(c, 'Wren', 16, 396, 72);
@@ -562,7 +727,7 @@ function drawBottomBar(t) {
   c.font = '700 10.5px Georgia, serif';
   const firstSlot = slotRect(0);
   c.fillText(S.selected ? `USING: ${itemName(S.selected).toUpperCase()} — CLICK A HOTSPOT` : 'INVENTORY — CLICK TO USE, RIGHT-CLICK TO EXAMINE', firstSlot.x, 397);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < SLOTS; i++) {
     const r = slotRect(i);
     panel(r.x, r.y, r.w, r.h, 9);
     const gradSlot = c.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
@@ -575,9 +740,9 @@ function drawBottomBar(t) {
     c.lineWidth = id && S.selected === id ? 2.6 : 1.2;
     c.stroke();
     if (id) {
-      drawItemIcon(c, id, r.x + r.w / 2, r.y + 27, 1.0, S.flags.oilFull);
+      drawItemIcon(c, id, r.x + r.w / 2, r.y + 27, 0.92, S.flags.oilFull);
       c.fillStyle = '#e8eef5';
-      c.font = '600 10.5px Georgia, serif';
+      c.font = '600 9.5px Georgia, serif';
       c.textAlign = 'center';
       c.fillText(itemName(id), r.x + r.w / 2, r.y + 58, r.w - 6);
       c.fillStyle = 'rgba(159,180,200,0.9)';
@@ -643,9 +808,12 @@ function drawJournal() {
     ['Fetch the storm matches (lamp room stool)', f.gotMatches],
     ['Polish the great lens (cloth)', f.lensClean],
     ['Fill the reservoir (full oil can)', f.reservoirFull || f.lit],
+    ['Radio the Petrel — agree the plan with Mara', f.radioed],
+    ['Launch the channel buoy off the jetty', f.buoyLaunched],
+    ['Fire the signal flare over the channel', f.signalled],
     ['Light the lamp before midnight tide', f.lit],
   ];
-  panel(390, 62, 500, 300, 14);
+  panel(390, 44, 500, 334, 14);
   c.fillStyle = 'rgba(233,223,198,0.97)';
   c.fill();
   c.strokeStyle = '#8a6544';
@@ -654,13 +822,13 @@ function drawJournal() {
   c.textAlign = 'center';
   c.fillStyle = '#37506b';
   c.font = '700 20px Georgia, serif';
-  c.fillText('Keeper’s Journal — Tonight', 640, 94);
+  c.fillText('Keeper’s Journal — Tonight', 640, 74);
   c.font = 'italic 13px Georgia, serif';
   c.fillStyle = '#6b5a40';
-  c.fillText('Storm tide at midnight. The Petrel is coming home. Mind the light.', 640, 116);
+  c.fillText('Storm tide at midnight. The Petrel is coming home. Mind the light.', 640, 95);
   c.textAlign = 'left';
   rows.forEach(([label, done], i) => {
-    const y = 146 + i * 23;
+    const y = 122 + i * 21;
     c.font = '700 15px Georgia, serif';
     c.fillStyle = done ? '#2e7d4f' : '#9a8a6a';
     c.fillText(done ? '✓' : '○', 428, y);
@@ -676,12 +844,43 @@ function drawJournal() {
   c.textAlign = 'center';
   c.fillStyle = '#6b5a40';
   c.font = 'italic 12.5px Georgia, serif';
-  c.fillText('Press J or click Journal to close. Miso has already read this. Twice.', 640, 348);
+  c.fillText('Press J or click Journal to close. Miso has already read this. Twice.', 640, 368);
+}
+
+function drawChoices(t) {
+  const ch = S.choice;
+  if (!ch) return;
+  const n = ch.options.length;
+  const top = 386 - 44 - n * 40;
+  panel(374, top - 34, 532, n * 40 + 44, 14);
+  c.fillStyle = 'rgba(18,25,40,0.94)';
+  c.fill();
+  c.strokeStyle = '#c9a24d';
+  c.lineWidth = 2;
+  c.stroke();
+  c.textAlign = 'center';
+  c.fillStyle = '#f2d492';
+  c.font = '700 14px Georgia, serif';
+  c.fillText(ch.prompt, 640, top - 12);
+  ch.options.forEach((opt, i) => {
+    const r = choiceRect(i, n);
+    const hot = inRect(S.mouse, r);
+    panel(r.x, r.y, r.w, r.h, 9);
+    c.fillStyle = hot ? '#b03a30' : '#26334a';
+    c.fill();
+    c.strokeStyle = hot ? '#ffd98a' : 'rgba(201,162,77,0.55)';
+    c.lineWidth = hot ? 2.2 : 1.2;
+    c.stroke();
+    c.fillStyle = '#f4ecdc';
+    c.font = '600 13.5px Georgia, serif';
+    c.fillText(`${i + 1}. ${opt.label}`, 640, r.y + 22, r.w - 24);
+  });
+  void t;
 }
 
 function rating() {
   const secs = S.shot ? 214 : Math.max(1, (S.winAt - S.startAt) / 1000);
-  const score = 1000 - Math.floor(secs) - S.hints * 60 - Math.max(0, S.moves - 14) * 8 + S.pets * 15;
+  const score = 1000 - Math.floor(secs) - S.hints * 60 - Math.max(0, S.moves - 20) * 8 + S.pets * 15;
   const grade = score >= 760 ? 'S' : score >= 600 ? 'A' : score >= 420 ? 'B' : 'C';
   const stars = grade === 'S' || grade === 'A' ? 3 : grade === 'B' ? 2 : 1;
   return { secs: Math.floor(secs), score: Math.max(50, score), grade, stars };
@@ -748,7 +947,7 @@ function startGame() {
   S.started = true;
   S.startAt = performance.now();
   ensureAudio();
-  say('Wren', '11:47. Storm tide at midnight, the Petrel due with the mail — and my beacon dark as a pocket. Right, Miso. Tools, oil, cloth, fire. In that order.');
+  say('Wren', '11:47. Storm tide at midnight, the Petrel due with the mail — and my beacon dark as a pocket. Right, Miso. Tools, oil, cloth, wireless, jetty, fire. In that order.');
   say('Miso', 'Mrrp. (Translation: I shall supervise from the good chair. Begin.)');
 }
 
@@ -774,6 +973,11 @@ canvas.addEventListener('mousedown', (e) => {
       else { toggleMute(); sfx.click(); }
       return;
     }
+  }
+  if (S.choice) {
+    const n = S.choice.options.length;
+    for (let i = 0; i < n; i++) if (inRect(p, choiceRect(i, n))) { pickChoice(i); return; }
+    if (p.y > SCENE_TOP && p.y < SCENE_BOTTOM) { advanceDialogue(); return; }
   }
   if (S.journalOpen && p.y > SCENE_TOP && p.y < SCENE_BOTTOM) { S.journalOpen = false; return; }
   // inventory
@@ -829,9 +1033,12 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'm') toggleMute();
   else if (k === 'escape') { S.selected = null; S.journalOpen = false; }
   else if (k === 'r') restart();
-  else if (/^[1-5]$/.test(k)) {
-    const id = S.inventory[Number(k) - 1];
-    if (id) { S.selected = S.selected === id ? null : id; sfx.click(); }
+  else if (/^[1-6]$/.test(k)) {
+    if (S.choice) pickChoice(Number(k) - 1);
+    else {
+      const id = S.inventory[Number(k) - 1];
+      if (id) { S.selected = S.selected === id ? null : id; sfx.click(); }
+    }
   }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -852,19 +1059,22 @@ function stageShot(name) {
   S.frozenT = 12.4;
   const f = S.flags;
   if (name === 'cover') {
-    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, valveOpen: true });
-    S.inventory = ['key', 'oilcan', 'wrench', 'cloth'];
-    S.scene = 'cottage';
-    S.wren.x = 945; S.wren.facing = 1;
-    S.selected = 'oilcan';
-    S.ship = 0.52;
-    S.moves = 9;
-    say('Wren', 'Valve free, cloth in hand, can at the ready. Fill her up, Wren — the Petrel will not wait for the tide.');
-    S.hover = HOTSPOTS.find((h) => h.id === 'drum');
-    S.mouse = { x: 1092, y: 228, inside: true };
+    // The jetty at the flare moment: buoy riding the channel, flare in hand,
+    // the Petrel swinging toward the rocks, lightning over the tower.
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, reservoirFull: true, radioed: true, visitedLamp: true, visitedJetty: true, buoyLaunched: true, gotFlare: true });
+    S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches', 'flare'];
+    S.scene = 'jetty';
+    S.wren.x = 792; S.wren.facing = 1;
+    S.selected = 'flare';
+    S.ship = 0.72;
+    S.moves = 18;
+    S.frozenT = 14.02; // lightning flash over the tower
+    say('Capt. Mara', '—kssh— Buoy sighted, Wren! Fire the flare over the channel and we will steer for red, then ride your beam home. Over!');
+    S.hover = HOTSPOTS.find((h) => h.id === 'signal');
+    S.mouse = { x: 794, y: 200, inside: true };
   } else if (name === 'lamp') {
-    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, visitedLamp: true });
-    S.inventory = ['key', 'oilcan', 'cloth', 'matches'];
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, radioed: true, visitedLamp: true, visitedJetty: true, buoyLaunched: true, gotFlare: true, signalled: true });
+    S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches'];
     S.scene = 'lamp';
     S.wren.x = 738; S.wren.facing = 1;
     S.selected = 'oilcan';
@@ -874,22 +1084,24 @@ function stageShot(name) {
     S.hover = HOTSPOTS.find((h) => h.id === 'reservoir');
     S.mouse = { x: 878, y: 238, inside: true };
   } else if (name === 'cat') {
-    S.inventory = ['key', 'oilcan'];
+    // Cottage: branching wireless talk with the Petrel, Miso supervising.
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true });
+    S.inventory = ['key', 'oilcan', 'wrench', 'cloth'];
     S.scene = 'cottage';
-    S.wren.x = 386; S.wren.facing = -1;
+    S.wren.x = 928; S.wren.facing = -1;
     S.verb = 'talk';
-    S.ship = 0.34;
-    S.moves = 2;
-    say('Miso', 'Mrrp. (Translation: the beacon is dark, genius. Wrench on the bench, cloth in the stores. Begin.)');
-    S.hover = HOTSPOTS.find((h) => h.id === 'cat');
-    S.mouse = { x: 242, y: 282, inside: true };
+    S.ship = 0.44;
+    S.moves = 7;
+    radioTalk();
+    S.hover = HOTSPOTS.find((h) => h.id === 'radio');
+    S.mouse = { x: 640, y: 279, inside: true };
   } else if (name === 'win') {
-    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, lensClean: true, reservoirFull: true, lit: true, visitedLamp: true });
-    S.inventory = ['key', 'oilcan', 'wrench', 'matches'];
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, lensClean: true, reservoirFull: true, lit: true, radioed: true, visitedLamp: true, visitedJetty: true, buoyLaunched: true, gotFlare: true, signalled: true });
+    S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches'];
     S.scene = 'lamp';
     S.wren.x = 520; S.wren.facing = 1;
     S.ship = 0.8;
-    S.moves = 17;
+    S.moves = 23;
     S.hints = 0;
     S.pets = 2;
     S.won = true;
@@ -926,7 +1138,8 @@ function frame(now) {
   if (vx !== 0) { w.targetX = null; w.pending = null; }
   if (w.targetX !== null) {
     const dx = w.targetX - w.x;
-    if (Math.abs(dx) < 4) {
+    if (Math.abs(dx) <= Math.max(4, 430 * dt)) {
+      // arrive exactly: never overshoot and oscillate around the stand point
       w.x = w.targetX;
       w.targetX = null;
       if (w.pending) { const p = w.pending; w.pending = null; p(); }
@@ -940,7 +1153,7 @@ function frame(now) {
     w.phase += dt * 11;
     if (Math.floor(prevPhase / Math.PI) !== Math.floor(w.phase / Math.PI)) sfx.step();
   }
-  w.feetY = S.scene === 'cottage' ? 362 : 366;
+  w.feetY = S.scene === 'cottage' ? 362 : S.scene === 'jetty' ? 370 : 366;
 
   // typewriter
   const d = S.dialogue;
@@ -954,6 +1167,7 @@ function frame(now) {
   // draw
   c.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   if (S.scene === 'cottage') drawCottage(c, t, S);
+  else if (S.scene === 'jetty') drawJetty(c, t, S);
   else drawLampRoom(c, t, S);
   drawHotspotMarkers(t);
   drawWren(c, w.x, w.feetY, w.facing, w.phase, w.walking, t);
@@ -964,6 +1178,7 @@ function frame(now) {
   drawTopBar(t);
   drawBottomBar(t);
   drawJournal();
+  drawChoices(t);
   drawWinBanner(t);
   drawTitleCard(t);
 
