@@ -1,20 +1,26 @@
 // Tideglass — The Keeper's Last Light.
-// A complete point-and-click adventure in three painted scenes: the keeper's
-// cottage, the lamp room, and the storm jetty outside. Storm tide is at
-// midnight, the mail ship Petrel is feeling her way toward the rocks, and the
-// beacon is dark: salt-fogged lens, bone-dry reservoir, rusty valve. Wren the
-// keeper (and Miso the cat, supervising) has one interlocking chain to solve:
+// A complete point-and-click adventure in four painted scenes: the keeper's
+// cottage, the lamp room, the storm jetty, and the boathouse chart room.
+// Storm tide is at midnight, the mail ship Petrel is feeling her way toward
+// the rocks, and the beacon is dark: salt-fogged lens, bone-dry reservoir,
+// rusty valve, frayed buoy rope. Wren the keeper (and Miso the cat,
+// supervising) has one interlocking chain to solve:
 //   brass key -> cabinet -> lens cloth
 //   wrench    -> rusty valve -> fill the oil can -> fill the reservoir
 //   radio     -> branching talk with Capt. Mara aboard the Petrel
-//   jetty     -> launch the channel buoy -> fire the signal flare
+//   boathouse -> tarred twine -> splice the buoy rope -> launch the buoy
+//   jetty     -> fire the signal flare over the channel
 //   cloth     -> polish the lens          matches -> light the lamp
-// Mouse: click to walk and interact, click an item then a hotspot to use it
-// there; dialogue choices are clickable buttons. Keyboard: arrows/A,D walk,
-// Tab cycles hotspots, Enter interacts, L/U/T pick Look/Use/Talk, 1-6 pick
-// items (or a dialogue choice while one is open), H hint, J journal, M mute.
+// Around the chain: a tide clock whose phases track the night, four hidden
+// keepsakes, achievements with toasts, a scene map with fast-travel to
+// visited rooms, save/load (V/B or the top buttons), and keeper-grade
+// ending variants. Mouse: click to walk and interact, click an item then a
+// hotspot to use it there; dialogue choices are clickable buttons.
+// Keyboard: arrows/A,D walk, Tab cycles hotspots, Enter interacts, L/U/T
+// pick Look/Use/Talk, 1-7 pick items (or a dialogue choice while one is
+// open), H hint, J journal, G map, V save, B load, M mute, R restart.
 
-import { drawCottage, drawLampRoom, drawJetty, drawWren, drawPortrait, drawItemIcon, SCENE_TOP, SCENE_BOTTOM } from './art.js';
+import { drawCottage, drawLampRoom, drawJetty, drawBoathouse, drawWren, drawPortrait, drawItemIcon, SCENE_TOP, SCENE_BOTTOM } from './art.js';
 import { ensureAudio, toggleMute, isMuted, sfx } from './audio.js';
 
 const W = 1280, H = 480;
@@ -41,6 +47,7 @@ const ITEMS = {
   cloth: { name: 'Lens Cloth', desc: 'Chamois-soft, kept folded in the stores. Nothing else may touch the glass.' },
   matches: { name: 'Matches', desc: 'Storm matches, the fat kind that light in a gale and judge you while doing it.' },
   flare: { name: 'Signal Flare', desc: 'A red signal flare from the jetty crate. One bright shout, in the language every sailor reads: here is the channel, steer for me.' },
+  twine: { name: 'Tarred Twine', desc: 'Tarred twine from the boathouse shelf, stiff and pine-smelling. Grandad spliced every rope on this rock with it; tonight it saves the channel buoy.' },
 };
 
 function freshState() {
@@ -62,7 +69,12 @@ function freshState() {
       reservoirFull: false, lit: false, visitedLamp: false,
       radioed: false, visitedJetty: false, buoyLaunched: false,
       gotFlare: false, signalled: false,
+      visitedBoathouse: false, gotTwine: false, chartRoomRead: false,
     },
+    keepsakes: [],        // ids of hidden keepsakes found (4 in all)
+    achievements: [],     // ids of achievements unlocked
+    toast: null,          // { title, sub, until } achievement banner
+    mapOpen: false,
     choice: null,
     wren: { x: 560, feetY: 362, facing: 1, walking: false, phase: 0, targetX: null, pending: null },
     mouse: { x: 640, y: 240, inside: false },
@@ -83,6 +95,107 @@ let S = freshState();
 
 const params = new URLSearchParams(location.search);
 const shotName = params.get('shot');
+
+// ------------------------------------------------- tide clock & achievements
+// The tide clock's phase tracks the night: puzzle progress (and, slowly,
+// real time) carries the hand from flood toward the red midnight mark.
+const TIDE_PHASES = [
+  { at: 0, name: 'FLOOD', label: 'Flood tide rising' },
+  { at: 0.45, name: 'HIGH WATER', label: 'High water near' },
+  { at: 0.78, name: 'STORM TIDE', label: 'Storm tide — midnight' },
+];
+function tideProgress() {
+  if (S.flags.lit) return 1;
+  const elapsed = S.started && !S.shot ? (performance.now() - S.startAt) / 1000 : 0;
+  return Math.min(0.97, 0.3 + stepsDone() * 0.062 + elapsed / 2400);
+}
+function tidePhase() {
+  const u = tideProgress();
+  let phase = TIDE_PHASES[0];
+  for (const ph of TIDE_PHASES) if (u >= ph.at) phase = ph;
+  return { ...phase, u };
+}
+
+const ACHIEVEMENTS = [
+  { id: 'tools', title: 'Tools of the Trade', sub: 'Wrench and lens cloth in hand', test: (f) => f.gotWrench && f.gotCloth },
+  { id: 'radio', title: 'Voice in the Static', sub: 'Agreed the plan with Capt. Mara', test: (f) => f.radioed },
+  { id: 'explorer', title: 'Four Rooms, One Storm', sub: 'Visited cottage, lamp room, jetty and boathouse', test: (f) => f.visitedLamp && f.visitedJetty && f.visitedBoathouse },
+  { id: 'splice', title: 'Splice the Mainbrace', sub: 'Tarred twine fetched from the boathouse', test: (f) => f.gotTwine },
+  { id: 'buoy', title: 'Mark the Channel', sub: 'Channel buoy launched and ringing', test: (f) => f.buoyLaunched },
+  { id: 'flare', title: 'Red Over the Channel', sub: 'Signal flare fired — Mara has her fix', test: (f) => f.signalled },
+  { id: 'catfriend', title: 'The Cat Approves', sub: 'Petted Miso three times in a crisis', test: () => S.pets >= 3 },
+  { id: 'keepsakes2', title: 'Keepsake Hunter', sub: 'Found 2 of 4 hidden keepsakes', test: () => S.keepsakes.length >= 2 },
+  { id: 'keepsakes4', title: 'Keeper of Small Things', sub: 'Found all 4 hidden keepsakes', test: () => S.keepsakes.length >= 4 },
+  { id: 'beacon', title: 'The Beacon Is Lit', sub: 'The Petrel rides the light home', test: (f) => f.lit },
+];
+function unlockAchievement(a) {
+  S.achievements.push(a.id);
+  S.toast = { title: a.title, sub: a.sub, until: performance.now() + 4200 };
+  sfx.chime();
+}
+function checkAchievements() {
+  if (!S.started || S.shot) return;
+  for (const a of ACHIEVEMENTS) {
+    if (!S.achievements.includes(a.id) && a.test(S.flags)) unlockAchievement(a);
+  }
+}
+
+// ------------------------------------------------------------ save and load
+// One save slot in localStorage; the game still makes zero network requests.
+const SAVE_KEY = 'tideglass-save-v3';
+function saveGame() {
+  try {
+    const data = {
+      scene: S.scene, inventory: S.inventory, flags: S.flags,
+      keepsakes: S.keepsakes, achievements: S.achievements,
+      moves: S.moves, hints: S.hints, pets: S.pets, ship: S.ship,
+      wrenX: S.wren.x, facing: S.wren.facing, verb: S.verb,
+      catChats: S.catChats, logReads: S.logReads,
+      elapsedMs: S.started ? performance.now() - S.startAt : 0,
+      won: S.won,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    S.toast = { title: 'Night Saved', sub: 'Progress kept in this browser — B or Load to return', until: performance.now() + 3200 };
+    sfx.page();
+    say('Wren', 'Journal marked, place kept. Even a keeper may pause — the storm, regrettably, may not.');
+  } catch {
+    sfx.denied();
+    say('Wren', 'The journal will not take ink tonight (storage unavailable). We play on, unsaved and brave.');
+  }
+}
+function loadGame() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { data = null; }
+  if (!data || !data.flags) {
+    sfx.denied();
+    say('Wren', 'No saved night in the journal yet. Press V (or Save) and I will mark the page.');
+    return;
+  }
+  const shot = S.shot;
+  S = freshState();
+  S.shot = shot;
+  S.started = true;
+  S.startAt = performance.now() - (data.elapsedMs || 0);
+  S.scene = data.scene;
+  S.inventory = data.inventory;
+  Object.assign(S.flags, data.flags);
+  S.keepsakes = data.keepsakes || [];
+  S.achievements = data.achievements || [];
+  S.moves = data.moves || 0;
+  S.hints = data.hints || 0;
+  S.pets = data.pets || 0;
+  S.ship = data.ship ?? 0.3;
+  S.wren.x = data.wrenX ?? 560;
+  S.wren.facing = data.facing ?? 1;
+  S.verb = data.verb || 'use';
+  S.catChats = data.catChats || 0;
+  S.logReads = data.logReads || 0;
+  S.won = !!data.won;
+  if (S.won) S.winAt = performance.now();
+  S.fade = 1;
+  sfx.page();
+  say('Wren', 'Back to the marked page. Storm still raging, ship still coming, keeper still keeper. Onward.');
+}
 
 // ------------------------------------------------------------------ dialogue
 function say(who, text) {
@@ -131,21 +244,21 @@ function radioTalk() {
         f.radioed = true;
         say('Wren', 'Petrel, Petrel — Tideglass calling. Wren here, Mara. I read you through the static.');
         say('Capt. Mara', 'Wren! Thank the tide. Your light is dark, love, and the channel buoys have torn loose. I am steering by guess and wedding oranges.');
-        say('Wren', 'Then hear my plan: I launch the spare channel buoy off the jetty, fire a red flare over it so you can fix the channel, then light the great lens. Steer for the flare, then ride the beam.');
+        say('Wren', 'Then hear my plan: I splice the spare buoy’s frayed rope with tarred twine from the boathouse, launch her off the jetty, fire a red flare over it so you can fix the channel, then light the great lens. Steer for the flare, then ride the beam.');
         say('Capt. Mara', 'Buoy, flare, beam. Copy that. We will hold her off the rocks as long as the sea lets us. Hurry, keeper. Over.');
       } },
       { label: '“Mara — how close are the rocks? Give it to me straight.”', run: () => {
         f.radioed = true;
         say('Wren', 'Mara — how close are the rocks? Give it to me straight, no sailor’s varnish.');
         say('Capt. Mara', 'Straight, then: close enough to hear them. Compass gone mad, channel buoys torn loose, and your beacon dark as a pocket.');
-        say('Wren', 'Then we make a new channel mark. Spare buoy off the jetty, red flare over it, then the great lens. Steer for the flare, Mara.');
+        say('Wren', 'Then we make a new channel mark. Splice the spare buoy’s rope with boathouse twine, launch her off the jetty, red flare over it, then the great lens. Steer for the flare, Mara.');
         say('Capt. Mara', 'Buoy, flare, beam — aye. Holding her off the teeth till your light walks the water. Over.');
       } },
       { label: '“Hold your course. You will have a light, I swear it.”', run: () => {
         f.radioed = true;
         say('Wren', 'Hold your course, Petrel. You will have a light — keeper’s oath, and Miso as witness.');
         say('Capt. Mara', 'A keeper’s oath and a cat. The two surest things on this coast. But Wren — the channel buoys are gone. A beam alone shows the rocks, not the road between them.');
-        say('Wren', 'Then first the spare buoy off the jetty and a red flare over it, so you can fix the channel. Then the lens. Watch for red, then gold.');
+        say('Wren', 'Then first the spare buoy — her rope is frayed, so boathouse twine, a splice, a launch — and a red flare over it, so you can fix the channel. Then the lens. Watch for red, then gold.');
         say('Capt. Mara', 'Red, then gold. Copy. We are watching, keeper. Over.');
       } },
     ]);
@@ -169,16 +282,21 @@ function radioTalk() {
 // ----------------------------------------------------------------- objective
 function stepsDone() {
   const f = S.flags;
-  return [f.gotWrench, f.gotCloth, f.gotMatches, f.valveOpen, f.oilFull, f.lensClean, f.reservoirFull, f.buoyLaunched, f.signalled]
+  return [f.gotWrench, f.gotCloth, f.gotMatches, f.valveOpen, f.oilFull, f.lensClean, f.reservoirFull, f.gotTwine, f.buoyLaunched, f.signalled]
     .filter(Boolean).length;
 }
 function objective() {
   const f = S.flags;
   if (f.lit) return 'The Petrel is safe. Keeper’s work, done properly.';
   if (f.lensClean && f.reservoirFull && f.signalled) return 'Light the lamp — matches, Wren. Now.';
-  if (f.lensClean && f.reservoirFull && !f.signalled) return 'Lens ready — but Mara needs the jetty flare first.';
+  if (f.lensClean && f.reservoirFull && !f.signalled) {
+    if (!f.gotTwine && !f.buoyLaunched) return 'Lens ready — fetch boathouse twine, splice the buoy rope, launch, flare.';
+    if (!f.buoyLaunched) return 'Lens ready — splice & launch the buoy, then the flare.';
+    return 'Lens ready — but Mara needs the jetty flare first.';
+  }
   if (f.reservoirFull && !f.lensClean) return 'Polish the salt-fog off the lens with the cloth.';
   if (f.lensClean && !f.reservoirFull) return f.oilFull ? 'Pour the oil into the reservoir.' : 'The lens is clean. Now the reservoir needs oil.';
+  if (f.radioed && !f.gotTwine && !f.buoyLaunched && f.lensClean) return 'The buoy rope is frayed — tarred twine, in the boathouse off the jetty.';
   if (f.oilFull) return 'Carry the full can up to the lamp room.';
   if (f.valveOpen) return 'Fill the oil can at the drum.';
   if (f.gotWrench && f.gotCloth) return 'Free the rusty valve with the wrench.';
@@ -201,7 +319,8 @@ function hint() {
   if (!f.lensClean) return say('Wren', 'Cloth on glass, small circles, no shortcuts. Grandfather is watching from the mantel photo.');
   if (!f.reservoirFull) return say('Wren', 'Full can into the reservoir. Mind the gauge — full to the brim, not a drop on the deck.');
   if (!f.radioed) return say('Wren', 'The wireless set under the harbour window — talk to Mara before I light anything. She knows what the channel needs.');
-  if (!f.buoyLaunched) return say('Wren', 'Out the gallery door to the jetty: tie off and launch the spare channel buoy. Red flare after, beam last.');
+  if (!f.gotTwine && !f.buoyLaunched) return say('Wren', 'The buoy rope is frayed through — launching her as-is would lose her to the tide. Tarred twine, on the boathouse shelf: gallery door, down to the jetty, green annex door.');
+  if (!f.buoyLaunched) return say('Wren', 'Out to the jetty: splice the buoy rope with the tarred twine (click the twine, then the buoy), heave her into the channel. Red flare after, beam last.');
   if (!f.gotFlare) return say('Wren', 'The flare crate on the jetty, by the signal post. One red shout, straight over the buoy.');
   if (!f.signalled) return say('Wren', 'Flare in hand, buoy riding the channel. Fire the flare from the signal post so Mara can fix her course.');
   return say('Wren', 'Clean lens, full reservoir, flare seen, matches in hand. Strike one and give the Petrel her road home.');
@@ -236,10 +355,25 @@ function goScene(scene, x, facing) {
   sfx.creak();
 }
 
+function launchBuoy() {
+  const f = S.flags;
+  if (f.buoyLaunched) return say('Wren', 'Riding true and ringing like it means it. The channel is marked; the flare is next.');
+  if (!S.inventory.includes('twine')) {
+    sfx.denied();
+    return say('Wren', 'Look at that rope — frayed to a whisper. Launch her like this and the tide takes her before Mara even sees her. Tarred twine, boathouse shelf, green annex door. Splice first, heroics second.');
+  }
+  f.buoyLaunched = true;
+  S.selected = null;
+  S.inventory = S.inventory.filter((id) => id !== 'twine');
+  sfx.squeak();
+  setTimeout(() => { sfx.glug(); sfx.bell(); }, 500);
+  say('Wren', 'Twine round the fray, splice pulled tight, rope round the bollard — heave! …There. Bell ringing, lamp blinking, right over the safe water. Now the flare, so Mara sees it.');
+}
+
 function fireFlare() {
   const f = S.flags;
   if (f.signalled) return say('Wren', 'One flare was the signal. A second would just be showing off for the gulls.');
-  if (!f.buoyLaunched) { sfx.denied(); return say('Wren', 'Not yet — a flare over open water marks nothing. Launch the channel buoy first, then fire over it.'); }
+  if (!f.buoyLaunched) { sfx.denied(); return say('Wren', 'Not yet — a flare over open water marks nothing. Splice and launch the channel buoy first, then fire over it.'); }
   f.signalled = true;
   S.selected = null;
   S.inventory = S.inventory.filter((id) => id !== 'flare');
@@ -499,15 +633,17 @@ const HOTSPOTS = [
   { id: 'buoy', scene: 'jetty', x: 536, y: 216, w: 168, h: 128, standX: 622, label: 'Rope & Channel Buoy',
     look: () => say('Wren', S.flags.buoyLaunched
       ? 'There she rides, bell clanging, lamp blinking over the safe water. The channel has a mark again.'
-      : 'The spare channel buoy: orange, bell-topped, and heavy as a church. Rope it to the bollard and heave it into the channel, and Mara has a road.'),
+      : 'The spare channel buoy: orange, bell-topped, and heavy as a church. But her rope is frayed to a whisper — she needs a splice of tarred twine before she can ride the channel.'),
     use: () => {
-      if (!S.flags.buoyLaunched) {
-        S.flags.buoyLaunched = true;
-        sfx.squeak();
-        setTimeout(() => { sfx.glug(); sfx.bell(); }, 500);
-        say('Wren', 'Rope round the bollard, shoulder to the buoy — heave! …There. Bell ringing, lamp blinking, right over the safe water. Now the flare, so Mara sees it.');
-      } else say('Wren', 'Riding true and ringing like it means it. The channel is marked; the flare is next.');
-    } },
+      const f = S.flags;
+      if (f.buoyLaunched) return say('Wren', 'Riding true and ringing like it means it. The channel is marked; the flare is next.');
+      if (S.inventory.includes('twine')) {
+        S.selected = 'twine';
+        return say('Wren', 'Twine in hand. Click the buoy once more and splice that rope like Grandad taught me.');
+      }
+      launchBuoy();
+    },
+    useItem: { twine: () => launchBuoy() } },
   { id: 'signal', scene: 'jetty', x: 742, y: 128, w: 104, h: 216, standX: 792, label: 'Signal Post',
     look: () => say('Wren', S.flags.signalled
       ? 'The signal post, flare-smoke still curling off it. Red over the channel — Mara has her fix.'
@@ -516,7 +652,7 @@ const HOTSPOTS = [
     use: () => {
       const f = S.flags;
       if (f.signalled) return say('Wren', 'Signal sent and seen. The rest of the night belongs to the great lens.');
-      if (!f.buoyLaunched) { sfx.denied(); return say('Wren', 'A flare here marks nothing until the buoy is riding the channel. Rope and buoy first — just behind me.'); }
+      if (!f.buoyLaunched) { sfx.denied(); return say('Wren', 'A flare here marks nothing until the buoy is riding the channel. Splice her rope with boathouse twine and launch her first — just behind me.'); }
       if (!f.gotFlare) { sfx.denied(); return say('Wren', 'Empty hands, empty sky. The flare crate by the lighthouse path has one dry flare left.'); }
       S.selected = 'flare';
       say('Wren', 'Flare selected. Click the signal post once more and send Mara her red shout.');
@@ -539,7 +675,86 @@ const HOTSPOTS = [
     look: () => say('Wren', 'The gulls are riding the gale like it owes them money. Even the storm is somebody’s playground.'),
     talk: () => { sfx.meow(); say('Narrator', '“Squawk,” say the gulls, in chorus, in the tone of harbourmasters everywhere. It is not wrong.'); },
     use: function () { this.look(); } },
+  { id: 'boathouse-door', scene: 'jetty', x: 232, y: 246, w: 78, h: 102, standX: 330, label: 'Boathouse Door',
+    look: () => say('Wren', 'The boathouse annex: chart room, hanging rowboat, tide clock, and shelves of everything a keeper might need at midnight. Including, I pray, tarred twine.'),
+    use: () => {
+      goScene('boathouse', 220, 1);
+      if (!S.flags.visitedBoathouse) {
+        S.flags.visitedBoathouse = true;
+        say('Wren', 'The boathouse. Chart table, tide clock, the good rowboat asleep in her slings — and there, on the stores shelf, the tarred twine. Splice the buoy rope and Mara gets her road.');
+      }
+    } },
+
+  // ------------------------------------------------- the boathouse chart room
+  { id: 'boat-door', scene: 'boathouse', x: 52, y: 112, w: 122, h: 236, standX: 216, label: 'Door to Jetty',
+    look: () => say('Wren', 'Back out to the jetty, the buoy and the whole shouting storm.'),
+    use: () => goScene('jetty', 330, 1) },
+  { id: 'boat-window', scene: 'boathouse', x: 210, y: 78, w: 220, h: 182, standX: 320, label: 'Harbour Window',
+    look: () => say('Wren', S.flags.lit
+      ? 'Through the glass: the Petrel, riding our light straight past the rocks. Wedding oranges: saved.'
+      : 'Black water, white teeth of rock, and the Petrel’s portholes swinging closer. The tide clock and I agree: hurry.'),
+    use: function () { this.look(); } },
+  { id: 'rowboat', scene: 'boathouse', x: 440, y: 108, w: 330, h: 150, standX: 604, label: 'Rowboat “Miso”',
+    look: () => say('Wren', 'The Miso, tender to the light, asleep in her slings. Named by the cat, obviously. She has never once got her paws wet in her.'),
+    talk: () => say('Wren', '“Not tonight, old girl. Tonight we save the ship from dry land, like sensible people.” She creaks, approving.'),
+    use: () => say('Wren', 'Launching the rowboat into a storm tide to row at a mail ship? Even Miso thinks that is showing off. Buoy, flare, beam — from the jetty.') },
+  { id: 'tide-clock', scene: 'boathouse', x: 830, y: 58, w: 146, h: 160, standX: 902, label: 'Tide Clock',
+    look: () => {
+      const ph = tidePhase();
+      say('Wren', `The tide clock: ${ph.label.toLowerCase()}, hand creeping for the red midnight mark. Flood, high, ebb, low — and tonight, storm tide, highest of the year. The rocks will be wearing the sea like a hat.`);
+    },
+    use: function () { this.look(); } },
+  { id: 'chart-table', scene: 'boathouse', x: 778, y: 212, w: 248, h: 132, standX: 902, label: 'Chart Table',
+    look: () => {
+      if (!S.flags.chartRoomRead) {
+        S.flags.chartRoomRead = true;
+        sfx.page();
+        say('Wren', 'The channel chart, Grandad’s red dashed road between the rocks. Buoy mark here, Petrel there, and his pencil in the margin: “twine before tide, Wren.” Noted, Grandad. Noted.');
+      } else say('Wren', 'Red dashed road, buoy mark, rocks either side. Buoy, flare, beam — the chart and Mara agree.');
+    },
+    use: function () { this.look(); } },
+  { id: 'twine-shelf', scene: 'boathouse', x: 1036, y: 92, w: 222, h: 204, standX: 1120, label: 'Keeper’s Stores Shelf',
+    look: () => say('Wren', S.flags.gotTwine
+      ? 'Jars, logbooks, spare wicks and lamp oil tins. The twine shelf stands empty and honourable.'
+      : 'Jars of screws, four generations of logbooks, spare wicks — and a fat spool of tarred twine, labelled in Grandad’s hand. Exactly what a frayed buoy rope dreams of.'),
+    use: () => {
+      if (!S.flags.gotTwine) {
+        S.flags.gotTwine = true;
+        takeItem('twine', 'Tarred twine. Stiff, pine-smelling, strong enough to splice the buoy rope and half the jetty besides. Out we go.');
+      } else say('Wren', 'Nothing else here the night requires. The tea tin is labelled “EMERGENCY”, which feels optimistic.');
+    } },
+  { id: 'rope-coil', scene: 'boathouse', x: 322, y: 282, w: 120, h: 66, standX: 392, label: 'Barrels & Rope Coil',
+    look: () => say('Wren', 'Salt pork barrels (empty since 1962, kept for morale) and a coil of good rope. The buoy wants twine for the splice, though — rope is too proud for the job.'),
+    use: () => say('Wren', 'Good rope, wrong job. The fray wants tarred twine worked into it, strand by strand. Shelf, keeper.') },
+
+  // ------------------------------------------------------- hidden keepsakes
+  // Small glinting things, one per scene; collecting them is optional,
+  // scored, and tracked in the journal. They sit last so their small
+  // hotspots win clicks over the larger furniture behind them.
+  { id: 'keep-shell', scene: 'cottage', x: 126, y: 98, w: 44, h: 34, standX: 228, label: 'Something Glinting', keepsake: 'shell',
+    look: () => collectKeepsake('shell', 'A cowrie shell on the mantel, brought home by Grandad from a wreck he would never talk about. Pocket it, for luck.'),
+    use: () => collectKeepsake('shell', 'A cowrie shell on the mantel, brought home by Grandad from a wreck he would never talk about. Pocket it, for luck.') },
+  { id: 'keep-prism', scene: 'lamp', x: 966, y: 206, w: 44, h: 40, standX: 1006, label: 'Something Glinting', keepsake: 'prism',
+    look: () => collectKeepsake('prism', 'A chipped prism shard by the stool, throwing a tiny rainbow even in this gloom. The lens will not miss it. Probably.'),
+    use: () => collectKeepsake('prism', 'A chipped prism shard by the stool, throwing a tiny rainbow even in this gloom. The lens will not miss it. Probably.') },
+  { id: 'keep-feather', scene: 'jetty', x: 498, y: 326, w: 48, h: 36, standX: 540, label: 'Something Glinting', keepsake: 'feather',
+    look: () => collectKeepsake('feather', 'A white gull feather caught between the pier planks, dry against all odds. The harbourmasters leave tribute.'),
+    use: () => collectKeepsake('feather', 'A white gull feather caught between the pier planks, dry against all odds. The harbourmasters leave tribute.') },
+  { id: 'keep-compass', scene: 'boathouse', x: 908, y: 238, w: 46, h: 46, standX: 902, label: 'Something Glinting', keepsake: 'compass',
+    look: () => collectKeepsake('compass', 'Grandad’s brass pocket compass on the chart table, needle steady as a held breath. Mara’s is spinning; this one never has. Pocket it.'),
+    use: () => collectKeepsake('compass', 'Grandad’s brass pocket compass on the chart table, needle steady as a held breath. Mara’s is spinning; this one never has. Pocket it.') },
 ];
+
+const KEEPSAKE_NAMES = {
+  shell: 'Cowrie Shell', prism: 'Prism Shard',
+  feather: 'Gull Feather', compass: 'Brass Compass',
+};
+function collectKeepsake(id, line) {
+  if (S.keepsakes.includes(id)) return say('Wren', 'Already pocketed, safe and sound.');
+  S.keepsakes.push(id);
+  sfx.pickup();
+  say('Wren', `${line} Keepsake ${S.keepsakes.length} of 4: ${KEEPSAKE_NAMES[id]}.`);
+}
 
 function fillCan() {
   const f = S.flags;
@@ -598,11 +813,14 @@ const VERBS = [
 ];
 const verbRects = VERBS.map((v, i) => ({ ...v, x: 104 + i * 86, y: 452, w: 78, h: 22 }));
 const topButtons = [
-  { id: 'hint', label: 'Hint', x: 1012, y: 5, w: 62, h: 24 },
-  { id: 'journal', label: 'Journal', x: 1080, y: 5, w: 76, h: 24 },
-  { id: 'sound', label: 'Sound', x: 1162, y: 5, w: 62, h: 24 },
+  { id: 'hint', label: 'Hint', x: 922, y: 5, w: 50, h: 24 },
+  { id: 'journal', label: 'Journal', x: 977, y: 5, w: 68, h: 24 },
+  { id: 'map', label: 'Map', x: 1050, y: 5, w: 46, h: 24 },
+  { id: 'save', label: 'Save', x: 1101, y: 5, w: 50, h: 24 },
+  { id: 'load', label: 'Load', x: 1156, y: 5, w: 50, h: 24 },
+  { id: 'sound', label: 'Sound', x: 1211, y: 5, w: 56, h: 24 },
 ];
-const SLOT = 64, SLOT_GAP = 7, SLOTS = 6;
+const SLOT = 58, SLOT_GAP = 6, SLOTS = 7;
 function slotRect(i) { return { x: 1280 - 14 - SLOTS * SLOT - (SLOTS - 1) * SLOT_GAP + i * (SLOT + SLOT_GAP), y: 402, w: SLOT, h: 66 }; }
 
 function itemName(id) {
@@ -651,18 +869,19 @@ function drawTopBar(t) {
   c.fillStyle = '#e8eef5';
   c.font = '600 14.5px Georgia, serif';
   const obj = `◆ ${objective()}`;
-  c.fillText(obj, 640, 22, 640);
+  c.fillText(obj, 545, 22, 540);
   // storm clock
   const elapsed = S.started && !S.shot ? (performance.now() - S.startAt) / 1000 : 0;
   const mins = 11 * 60 + 47 + Math.floor(elapsed / 6);
   const hh = Math.floor(mins / 60) % 12 || 12;
   const mm = String(mins % 60).padStart(2, '0');
   c.textAlign = 'right';
-  c.fillStyle = mins >= 720 ? '#ff9a7a' : '#c8d6e4';
-  c.font = '700 13px Georgia, serif';
-  c.fillText(`${hh}:${mm} PM · tide midnight`, 1000, 22);
+  const tide = tidePhase();
+  c.fillStyle = tide.name === 'STORM TIDE' ? '#ff9a7a' : '#c8d6e4';
+  c.font = '700 12.5px Georgia, serif';
+  c.fillText(`${hh}:${mm} PM · ${tide.name} ▲`, 914, 22);
   for (const b of topButtons) {
-    const active = (b.id === 'journal' && S.journalOpen) || (b.id === 'sound' && !isMuted());
+    const active = (b.id === 'journal' && S.journalOpen) || (b.id === 'map' && S.mapOpen) || (b.id === 'sound' && !isMuted());
     panel(b.x, b.y, b.w, b.h, 6);
     c.fillStyle = active ? '#37506b' : '#26334a';
     c.fill();
@@ -670,7 +889,7 @@ function drawTopBar(t) {
     c.lineWidth = 1.2;
     c.stroke();
     c.fillStyle = '#e8eef5';
-    c.font = '600 12.5px Georgia, serif';
+    c.font = '600 11.5px Georgia, serif';
     c.textAlign = 'center';
     c.fillText(b.id === 'sound' && isMuted() ? 'Muted' : b.label, b.x + b.w / 2, b.y + 16.5);
   }
@@ -691,14 +910,14 @@ function drawBottomBar(t) {
     c.font = '700 14px Georgia, serif';
     c.fillText(d.current.who.toUpperCase(), 100, 410);
     const shown = d.current.text.slice(0, Math.floor(d.chars));
-    const lines = wrapText(shown, 700, '15.5px Georgia, serif').slice(0, 2);
+    const lines = wrapText(shown, 668, '15.5px Georgia, serif').slice(0, 2);
     c.fillStyle = '#eef2f7';
     c.font = '15.5px Georgia, serif';
     lines.forEach((line, i) => c.fillText(line, 100, 430 + i * 18));
     if (d.chars >= d.current.text.length) {
       c.fillStyle = `rgba(242,212,146,${0.55 + 0.45 * Math.sin(t * 4)})`;
       c.font = '700 13px Georgia, serif';
-      c.fillText(d.queue.length ? '▸ more' : '▸', 792, 468);
+      c.fillText(d.queue.length ? '▸ more' : '▸', 764, 468);
     }
   } else {
     drawPortrait(c, 'Wren', 16, 396, 72);
@@ -706,7 +925,7 @@ function drawBottomBar(t) {
     c.fillStyle = '#8fa5ba';
     c.font = 'italic 15px Georgia, serif';
     c.fillText('Click a hotspot to walk there. Click an item, then a hotspot, to use it.', 100, 422);
-    c.fillText('Tab cycles hotspots · Enter interacts · H for a hint · J for the journal.', 100, 442);
+    c.fillText('Tab cycles hotspots · Enter interacts · H hint · J journal · G map · V save · B load.', 100, 442);
   }
   // verb chips
   for (const v of verbRects) {
@@ -809,11 +1028,12 @@ function drawJournal() {
     ['Polish the great lens (cloth)', f.lensClean],
     ['Fill the reservoir (full oil can)', f.reservoirFull || f.lit],
     ['Radio the Petrel — agree the plan with Mara', f.radioed],
-    ['Launch the channel buoy off the jetty', f.buoyLaunched],
+    ['Fetch tarred twine from the boathouse shelf', f.gotTwine || f.buoyLaunched],
+    ['Splice the buoy rope and launch her off the jetty', f.buoyLaunched],
     ['Fire the signal flare over the channel', f.signalled],
     ['Light the lamp before midnight tide', f.lit],
   ];
-  panel(390, 44, 500, 334, 14);
+  panel(390, 40, 500, 342, 14);
   c.fillStyle = 'rgba(233,223,198,0.97)';
   c.fill();
   c.strokeStyle = '#8a6544';
@@ -822,13 +1042,13 @@ function drawJournal() {
   c.textAlign = 'center';
   c.fillStyle = '#37506b';
   c.font = '700 20px Georgia, serif';
-  c.fillText('Keeper’s Journal — Tonight', 640, 74);
+  c.fillText('Keeper’s Journal — Tonight', 640, 68);
   c.font = 'italic 13px Georgia, serif';
   c.fillStyle = '#6b5a40';
-  c.fillText('Storm tide at midnight. The Petrel is coming home. Mind the light.', 640, 95);
+  c.fillText('Storm tide at midnight. The Petrel is coming home. Mind the light.', 640, 88);
   c.textAlign = 'left';
   rows.forEach(([label, done], i) => {
-    const y = 122 + i * 21;
+    const y = 108 + i * 18.5;
     c.font = '700 15px Georgia, serif';
     c.fillStyle = done ? '#2e7d4f' : '#9a8a6a';
     c.fillText(done ? '✓' : '○', 428, y);
@@ -844,7 +1064,122 @@ function drawJournal() {
   c.textAlign = 'center';
   c.fillStyle = '#6b5a40';
   c.font = 'italic 12.5px Georgia, serif';
-  c.fillText('Press J or click Journal to close. Miso has already read this. Twice.', 640, 368);
+  const keepNames = S.keepsakes.map((id) => KEEPSAKE_NAMES[id]).join(' · ') || 'none yet — look for glints';
+  c.fillText(`Keepsakes ${S.keepsakes.length}/4: ${keepNames}`, 640, 348, 470);
+  c.fillText(`Achievements ${S.achievements.length}/${ACHIEVEMENTS.length} · Tide: ${tidePhase().label} · J to close. Miso has read this. Twice.`, 640, 366, 470);
+}
+
+// Scene map with fast-travel: visited rooms are clickable nodes.
+const MAP_NODES = [
+  { scene: 'cottage', label: 'Keeper’s Cottage', x: 500, y: 186, visited: () => true, arriveX: 560 },
+  { scene: 'lamp', label: 'Lamp Room', x: 640, y: 130, visited: () => S.flags.visitedLamp, arriveX: 680 },
+  { scene: 'jetty', label: 'Storm Jetty', x: 786, y: 186, visited: () => S.flags.visitedJetty, arriveX: 620 },
+  { scene: 'boathouse', label: 'Boathouse Chart Room', x: 786, y: 284, visited: () => S.flags.visitedBoathouse, arriveX: 604 },
+];
+function drawMap() {
+  if (!S.mapOpen) return;
+  panel(370, 44, 540, 330, 14);
+  c.fillStyle = 'rgba(233,223,198,0.97)';
+  c.fill();
+  c.strokeStyle = '#8a6544';
+  c.lineWidth = 2.4;
+  c.stroke();
+  c.textAlign = 'center';
+  c.fillStyle = '#37506b';
+  c.font = '700 20px Georgia, serif';
+  c.fillText('Tideglass Rock — Keeper’s Map', 640, 76);
+  c.font = 'italic 13px Georgia, serif';
+  c.fillStyle = '#6b5a40';
+  c.fillText(`Click a visited room to hurry there. Tide: ${tidePhase().label.toLowerCase()}.`, 640, 97);
+  // paths between the rooms
+  c.strokeStyle = 'rgba(138,101,68,0.75)';
+  c.lineWidth = 3;
+  c.setLineDash([7, 6]);
+  c.beginPath();
+  c.moveTo(500, 186); c.lineTo(640, 130); c.lineTo(786, 186); c.lineTo(786, 284);
+  c.stroke();
+  c.setLineDash([]);
+  c.strokeStyle = 'rgba(55,80,107,0.5)';
+  c.lineWidth = 2.4;
+  c.beginPath();
+  for (let row = 0; row < 3; row++) {
+    const wy = 330 + row * 11;
+    c.moveTo(410, wy);
+    for (let px = 410; px <= 870; px += 12) c.lineTo(px, wy + Math.sin(px * 0.05 + row * 2) * 3);
+  }
+  c.stroke();
+  c.fillStyle = '#37506b';
+  c.font = 'italic 12px Georgia, serif';
+  c.fillText('~ the channel: buoy, flare, beam ~', 560, 364);
+  for (const n of MAP_NODES) {
+    const here = S.scene === n.scene;
+    const seen = n.visited();
+    const hot = seen && Math.hypot(S.mouse.x - n.x, S.mouse.y - n.y) < 44;
+    c.beginPath(); c.arc(n.x, n.y, here ? 30 : 26, 0, Math.PI * 2);
+    c.fillStyle = here ? '#b03a30' : seen ? (hot ? '#e79a26' : '#37506b') : '#9a8a6a';
+    c.fill();
+    c.strokeStyle = '#e9dfc6';
+    c.lineWidth = 3;
+    c.stroke();
+    c.fillStyle = '#f4ecdc';
+    c.font = '700 15px Georgia, serif';
+    c.fillText(seen ? '◆' : '?', n.x, n.y + 5);
+    c.fillStyle = '#33404f';
+    c.font = '700 13.5px Georgia, serif';
+    c.fillText(seen ? n.label : 'Unvisited', n.x, n.y + 48, 170);
+    if (here) {
+      c.fillStyle = '#b03a30';
+      c.font = 'italic 12px Georgia, serif';
+      c.fillText('you are here', n.x, n.y + 64);
+    }
+  }
+  c.fillStyle = '#6b5a40';
+  c.font = 'italic 12.5px Georgia, serif';
+  c.fillText('G / Esc closes the map.', 560, 316);
+}
+
+function drawToast() {
+  const toast = S.toast;
+  if (!toast) return;
+  if (!S.shot && performance.now() > toast.until) { S.toast = null; return; }
+  panel(16, 44, 336, 60, 11);
+  c.fillStyle = 'rgba(20,28,44,0.94)';
+  c.fill();
+  c.strokeStyle = '#ffd98a';
+  c.lineWidth = 1.8;
+  c.stroke();
+  c.textAlign = 'left';
+  c.fillStyle = '#ffd98a';
+  c.font = '700 11px Georgia, serif';
+  c.fillText('★ ACHIEVEMENT', 32, 61);
+  c.fillStyle = '#f4ecdc';
+  c.font = '700 15.5px Georgia, serif';
+  c.fillText(toast.title, 32, 79, 306);
+  c.fillStyle = '#9fb4c8';
+  c.font = 'italic 11.5px Georgia, serif';
+  c.fillText(toast.sub, 32, 95, 306);
+}
+
+// Glints over uncollected keepsakes in the current scene.
+function drawKeepsakeGlints(t) {
+  for (const h of sceneHotspots()) {
+    if (!h.keepsake || S.keepsakes.includes(h.keepsake)) continue;
+    const cx = h.x + h.w / 2, cy = h.y + h.h / 2;
+    const a = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.4 + cx * 0.02));
+    c.save();
+    c.globalAlpha = a;
+    c.strokeStyle = '#ffe9b0';
+    c.lineWidth = 2.2;
+    c.lineCap = 'round';
+    const r = 8 + Math.sin(t * 2.4 + cx * 0.02) * 2.4;
+    c.beginPath();
+    c.moveTo(cx - r, cy); c.lineTo(cx + r, cy);
+    c.moveTo(cx, cy - r); c.lineTo(cx, cy + r);
+    c.stroke();
+    c.fillStyle = '#fff3cf';
+    c.beginPath(); c.arc(cx, cy, 2.6, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
 }
 
 function drawChoices(t) {
@@ -880,7 +1215,7 @@ function drawChoices(t) {
 
 function rating() {
   const secs = S.shot ? 214 : Math.max(1, (S.winAt - S.startAt) / 1000);
-  const score = 1000 - Math.floor(secs) - S.hints * 60 - Math.max(0, S.moves - 20) * 8 + S.pets * 15;
+  const score = 1000 - Math.floor(secs) - S.hints * 60 - Math.max(0, S.moves - 20) * 8 + S.pets * 15 + S.keepsakes.length * 25;
   const grade = score >= 760 ? 'S' : score >= 600 ? 'A' : score >= 420 ? 'B' : 'C';
   const stars = grade === 'S' || grade === 'A' ? 3 : grade === 'B' ? 2 : 1;
   return { secs: Math.floor(secs), score: Math.max(50, score), grade, stars };
@@ -902,10 +1237,17 @@ function drawWinBanner(t) {
   c.fillStyle = '#e8eef5';
   c.font = '600 15px Georgia, serif';
   const stars = '★★★'.slice(0, r.stars) + '☆☆☆'.slice(0, 3 - r.stars);
-  c.fillText(`${stars}  Keeper grade ${r.grade} · ${r.score} pts · ${Math.floor(r.secs / 60)}:${String(r.secs % 60).padStart(2, '0')} · ${S.moves} moves · ${S.hints} hints · ${S.pets} cat pets`, 640, 97);
+  c.fillText(`${stars}  Keeper grade ${r.grade} · ${r.score} pts · ${Math.floor(r.secs / 60)}:${String(r.secs % 60).padStart(2, '0')} · ${S.moves} moves · ${S.hints} hints · ${S.pets} cat pets · ${S.keepsakes.length}/4 keepsakes`, 640, 97, 540);
+  const ending = r.grade === 'S'
+    ? 'Ending: Keeper of the First Order — Grandad’s logbook gets a new best page.'
+    : r.grade === 'A'
+      ? 'Ending: The Steady Hand — Mara toasts you with the first wedding orange.'
+      : r.grade === 'B'
+        ? 'Ending: By the Skin of the Tide — cocoa earned, knees forgiven.'
+        : 'Ending: Alive and Lit — the sea keeps the score, and tonight you won.';
   c.fillStyle = '#9fb4c8';
   c.font = 'italic 13px Georgia, serif';
-  c.fillText(`The Petrel rides the light home. Press R to keep the night again${Math.sin(t * 3) > 0 ? '…' : '.'}`, 640, 119);
+  c.fillText(`${ending} Press R to keep the night again${Math.sin(t * 3) > 0 ? '…' : '.'}`, 640, 119, 540);
 }
 
 function drawTitleCard(t) {
@@ -925,7 +1267,7 @@ function drawTitleCard(t) {
   c.fillText('The Keeper’s Last Light', 640, 166);
   c.fillStyle = '#e8eef5';
   c.font = '15.5px Georgia, serif';
-  const lines = wrapText('Storm tide at midnight. The mail ship Petrel is feeling her way toward the rocks, and the beacon is dark. You are Wren, keeper of the light. Miso the cat supervises.', 540, '15.5px Georgia, serif');
+  const lines = wrapText('Storm tide at midnight. The mail ship Petrel is feeling her way toward the rocks, and the beacon is dark. Four rooms, one frayed rope, four hidden keepsakes. You are Wren, keeper of the light. Miso the cat supervises.', 540, '15.5px Georgia, serif');
   lines.forEach((line, i) => c.fillText(line, 640, 198 + i * 21));
   c.fillStyle = `rgba(255,217,138,${0.65 + 0.35 * Math.sin(t * 3.2)})`;
   c.font = '700 17px Georgia, serif';
@@ -969,7 +1311,10 @@ canvas.addEventListener('mousedown', (e) => {
   for (const b of topButtons) {
     if (inRect(p, b)) {
       if (b.id === 'hint') hint();
-      else if (b.id === 'journal') { S.journalOpen = !S.journalOpen; sfx.page(); }
+      else if (b.id === 'journal') { S.journalOpen = !S.journalOpen; S.mapOpen = false; sfx.page(); }
+      else if (b.id === 'map') { S.mapOpen = !S.mapOpen; S.journalOpen = false; sfx.page(); }
+      else if (b.id === 'save') saveGame();
+      else if (b.id === 'load') loadGame();
       else { toggleMute(); sfx.click(); }
       return;
     }
@@ -978,6 +1323,21 @@ canvas.addEventListener('mousedown', (e) => {
     const n = S.choice.options.length;
     for (let i = 0; i < n; i++) if (inRect(p, choiceRect(i, n))) { pickChoice(i); return; }
     if (p.y > SCENE_TOP && p.y < SCENE_BOTTOM) { advanceDialogue(); return; }
+  }
+  if (S.mapOpen && p.y > SCENE_TOP && p.y < SCENE_BOTTOM) {
+    for (const n of MAP_NODES) {
+      if (n.visited() && Math.hypot(p.x - n.x, p.y - n.y) < 46) {
+        S.mapOpen = false;
+        if (n.scene !== S.scene) {
+          goScene(n.scene, n.arriveX, 1);
+          S.moves++;
+          say('Wren', `Hurry, keeper — ${n.label.toLowerCase()}, by the short way. The storm does not wait, and neither do I.`);
+        }
+        return;
+      }
+    }
+    S.mapOpen = false;
+    return;
   }
   if (S.journalOpen && p.y > SCENE_TOP && p.y < SCENE_BOTTOM) { S.journalOpen = false; return; }
   // inventory
@@ -1029,11 +1389,14 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'u') S.verb = 'use';
   else if (k === 't') S.verb = 'talk';
   else if (k === 'h') hint();
-  else if (k === 'j') { S.journalOpen = !S.journalOpen; sfx.page(); }
+  else if (k === 'j') { S.journalOpen = !S.journalOpen; S.mapOpen = false; sfx.page(); }
+  else if (k === 'g') { S.mapOpen = !S.mapOpen; S.journalOpen = false; sfx.page(); }
+  else if (k === 'v') saveGame();
+  else if (k === 'b') loadGame();
   else if (k === 'm') toggleMute();
-  else if (k === 'escape') { S.selected = null; S.journalOpen = false; }
+  else if (k === 'escape') { S.selected = null; S.journalOpen = false; S.mapOpen = false; }
   else if (k === 'r') restart();
-  else if (/^[1-6]$/.test(k)) {
+  else if (/^[1-7]$/.test(k)) {
     if (S.choice) pickChoice(Number(k) - 1);
     else {
       const id = S.inventory[Number(k) - 1];
@@ -1059,28 +1422,34 @@ function stageShot(name) {
   S.frozenT = 12.4;
   const f = S.flags;
   if (name === 'cover') {
-    // The jetty at the flare moment: buoy riding the channel, flare in hand,
-    // the Petrel swinging toward the rocks, lightning over the tower.
-    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, reservoirFull: true, radioed: true, visitedLamp: true, visitedJetty: true, buoyLaunched: true, gotFlare: true });
-    S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches', 'flare'];
-    S.scene = 'jetty';
-    S.wren.x = 792; S.wren.facing = 1;
-    S.selected = 'flare';
-    S.ship = 0.72;
-    S.moves = 18;
-    S.frozenT = 14.02; // lightning flash over the tower
-    say('Capt. Mara', '—kssh— Buoy sighted, Wren! Fire the flare over the channel and we will steer for red, then ride your beam home. Over!');
-    S.hover = HOTSPOTS.find((h) => h.id === 'signal');
-    S.mouse = { x: 794, y: 200, inside: true };
+    // The boathouse chart room, densest scene: hanging rowboat, tide clock,
+    // chart table, stores shelf; twine just taken, full inventory, an
+    // achievement toast, Mara's plan in the dialogue, objective up top.
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, reservoirFull: true, radioed: true, visitedLamp: true, visitedJetty: true, visitedBoathouse: true, gotTwine: true, chartRoomRead: true, gotFlare: true });
+    S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches', 'flare', 'twine'];
+    S.scene = 'boathouse';
+    S.wren.x = 700; S.wren.facing = 1;
+    S.selected = null;
+    S.ship = 0.66;
+    S.moves = 19;
+    S.keepsakes = ['shell', 'compass'];
+    S.achievements = ['tools', 'radio', 'explorer', 'keepsakes2'];
+    S.toast = { title: 'Splice the Mainbrace', sub: 'Tarred twine fetched from the boathouse', until: Infinity };
+    S.frozenT = 12.4;
+    say('Wren', 'Tarred twine, channel chart, tide clock creeping to storm tide. Splice the buoy rope, launch her, fire red over the channel — then the great lens. Hold on, Mara.');
+    S.hover = HOTSPOTS.find((h) => h.id === 'chart-table');
+    S.mouse = { x: 902, y: 252, inside: true };
   } else if (name === 'lamp') {
-    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, radioed: true, visitedLamp: true, visitedJetty: true, buoyLaunched: true, gotFlare: true, signalled: true });
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, oilFull: true, lensClean: true, radioed: true, visitedLamp: true, visitedJetty: true, visitedBoathouse: true, gotTwine: true, buoyLaunched: true, gotFlare: true, signalled: true });
     S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches'];
     S.scene = 'lamp';
     S.wren.x = 738; S.wren.facing = 1;
     S.selected = 'oilcan';
     S.ship = 0.68;
-    S.moves = 15;
-    say('Wren', 'Lens polished to a mirror. One reservoir of oil between the Petrel and the rocks — pour steady, keeper.');
+    S.moves = 17;
+    S.keepsakes = ['shell', 'prism'];
+    S.achievements = ['tools', 'radio', 'explorer', 'splice', 'buoy', 'flare'];
+    say('Wren', 'Lens polished to a mirror, flare seen over the channel. One reservoir of oil between the Petrel and the rocks — pour steady, keeper.');
     S.hover = HOTSPOTS.find((h) => h.id === 'reservoir');
     S.mouse = { x: 878, y: 238, inside: true };
   } else if (name === 'cat') {
@@ -1092,18 +1461,21 @@ function stageShot(name) {
     S.verb = 'talk';
     S.ship = 0.44;
     S.moves = 7;
+    S.keepsakes = ['shell'];
     radioTalk();
     S.hover = HOTSPOTS.find((h) => h.id === 'radio');
     S.mouse = { x: 640, y: 279, inside: true };
   } else if (name === 'win') {
-    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, lensClean: true, reservoirFull: true, lit: true, radioed: true, visitedLamp: true, visitedJetty: true, buoyLaunched: true, gotFlare: true, signalled: true });
+    Object.assign(f, { chartRead: true, gotWrench: true, cabinetOpen: true, gotCloth: true, gotMatches: true, valveOpen: true, lensClean: true, reservoirFull: true, lit: true, radioed: true, visitedLamp: true, visitedJetty: true, visitedBoathouse: true, gotTwine: true, buoyLaunched: true, gotFlare: true, signalled: true });
     S.inventory = ['key', 'oilcan', 'wrench', 'cloth', 'matches'];
     S.scene = 'lamp';
     S.wren.x = 520; S.wren.facing = 1;
     S.ship = 0.8;
-    S.moves = 23;
+    S.moves = 25;
     S.hints = 0;
-    S.pets = 2;
+    S.pets = 3;
+    S.keepsakes = ['shell', 'prism', 'feather', 'compass'];
+    S.achievements = ACHIEVEMENTS.map((a) => a.id);
     S.won = true;
     S.winAt = S.startAt + 214000;
     say('Narrator', 'The great lens wakes. A road of light unrolls across the black water, straight to the Petrel’s bow.');
@@ -1153,7 +1525,8 @@ function frame(now) {
     w.phase += dt * 11;
     if (Math.floor(prevPhase / Math.PI) !== Math.floor(w.phase / Math.PI)) sfx.step();
   }
-  w.feetY = S.scene === 'cottage' ? 362 : S.scene === 'jetty' ? 370 : 366;
+  w.feetY = S.scene === 'cottage' ? 362 : S.scene === 'jetty' ? 370 : S.scene === 'boathouse' ? 368 : 366;
+  checkAchievements();
 
   // typewriter
   const d = S.dialogue;
@@ -1168,7 +1541,9 @@ function frame(now) {
   c.setTransform(SCALE, 0, 0, SCALE, 0, 0);
   if (S.scene === 'cottage') drawCottage(c, t, S);
   else if (S.scene === 'jetty') drawJetty(c, t, S);
+  else if (S.scene === 'boathouse') drawBoathouse(c, t, S);
   else drawLampRoom(c, t, S);
+  drawKeepsakeGlints(t);
   drawHotspotMarkers(t);
   drawWren(c, w.x, w.feetY, w.facing, w.phase, w.walking, t);
   if (S.fade > 0) {
@@ -1178,6 +1553,8 @@ function frame(now) {
   drawTopBar(t);
   drawBottomBar(t);
   drawJournal();
+  drawMap();
+  drawToast();
   drawChoices(t);
   drawWinBanner(t);
   drawTitleCard(t);
