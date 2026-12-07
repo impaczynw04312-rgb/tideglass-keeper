@@ -1,4 +1,5 @@
-// Tideglass art: all three scenes — cottage, lamp room and the storm jetty —
+// Tideglass art: all four scenes — cottage, lamp room, storm jetty and the
+// boathouse chart room —
 // are painted fresh every frame on canvas: layered gradients, seeded brush
 // strokes and animated weather, fire, lightning and sea. No image files; the
 // whole look is code, deterministic per frame so nothing flickers.
@@ -1135,13 +1136,36 @@ export function drawJetty(c, t, s) {
   for (let i = 0; i < 5; i++) {
     ellipse(c, 314 - i * 17 - ((t * 22 + i * 13) % 16), 210 - i * 9, 8 + i * 3.4, 5 + i * 1.8, `rgba(175,185,200,${0.36 - i * 0.06})`);
   }
-  for (const wx of [224, 282]) {
+  for (const wx of [216, 298]) {
     glow(c, wx + 15, 300, 36, 'rgba(255,205,110,0.95)', 0.72);
     rr(c, wx, 284, 30, 32, 3); c.fillStyle = '#ffd98a'; c.fill();
     c.strokeStyle = '#2c1c10'; c.lineWidth = 3; rr(c, wx, 284, 30, 32, 3); c.stroke();
     c.lineWidth = 2;
     c.beginPath(); c.moveTo(wx + 15, 284); c.lineTo(wx + 15, 316); c.moveTo(wx, 300); c.lineTo(wx + 30, 300); c.stroke();
   }
+  // boathouse door in the annex: tarred twine and the chart room within
+  c.fillStyle = '#241708';
+  c.beginPath();
+  c.moveTo(250, 346); c.lineTo(250, 292);
+  c.quadraticCurveTo(250, 272, 270, 272);
+  c.quadraticCurveTo(290, 272, 290, 292);
+  c.lineTo(290, 346); c.closePath(); c.fill();
+  c.fillStyle = '#4e6b5a';
+  c.beginPath();
+  c.moveTo(255, 346); c.lineTo(255, 294);
+  c.quadraticCurveTo(255, 277, 270, 277);
+  c.quadraticCurveTo(285, 277, 285, 294);
+  c.lineTo(285, 346); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(20,32,24,0.7)'; c.lineWidth = 2;
+  for (const px of [262, 270, 278]) { c.beginPath(); c.moveTo(px, 282); c.lineTo(px, 346); c.stroke(); }
+  ellipse(c, 270, 300, 8, 10, '#ffd98a');
+  glow(c, 270, 300, 30, 'rgba(255,190,90,0.95)', 0.7);
+  ellipse(c, 281, 322, 3.6, 3.6, '#c9a24d');
+  rr(c, 238, 252, 64, 17, 3); c.fillStyle = '#e9dfc6'; c.fill();
+  c.strokeStyle = '#5d4a22'; c.lineWidth = 2; rr(c, 238, 252, 64, 17, 3); c.stroke();
+  c.fillStyle = '#37506b'; c.font = '700 9.5px Georgia, serif'; c.textAlign = 'center';
+  c.fillText('BOATHOUSE', 270, 264);
+  sparkle(c, 288, 284, t, 3.1);
   // the lighthouse door, lantern beside it
   c.fillStyle = '#2c1c10';
   c.beginPath();
@@ -1342,6 +1366,318 @@ export function drawJetty(c, t, s) {
   vignette(c);
 }
 
+// ------------------------------------------------- the boathouse chart room
+// Fourth scene, off the jetty annex: hanging rowboat, channel chart table,
+// the great tide clock, shelves of keeper's stores — and the tarred twine
+// the frayed buoy rope needs before it can be launched.
+export function drawBoathouse(c, t, s) {
+  const top = SCENE_TOP, bot = SCENE_BOTTOM;
+  const f = s.flags;
+  // stone-and-timber walls, sea-green with damp and lamplight
+  c.fillStyle = grad(c, 0, top, 0, bot, [[0, '#33473f'], [0.55, '#3d5548'], [1, '#2a3b33']]);
+  c.fillRect(0, top, 1280, bot - top);
+  brush(c, 0, top, 1280, 250, 211, ['#4a6b58', '#26382f', '#55755f'], 100, 42);
+  c.strokeStyle = 'rgba(18,30,24,0.55)'; c.lineWidth = 2.2;
+  for (let i = 0; i < 5; i++) {
+    c.beginPath(); c.moveTo(0, 92 + i * 50); c.lineTo(1280, 84 + i * 50); c.stroke();
+    for (let j = 0; j < 9; j++) {
+      const bx = ((j * 149 + i * 73) % 1280);
+      c.beginPath(); c.moveTo(bx, 88 + i * 50); c.lineTo(bx, 136 + i * 50); c.stroke();
+    }
+  }
+  // roof beams
+  c.fillStyle = '#2e2114';
+  for (const bx of [90, 380, 670, 960]) {
+    c.save(); c.translate(bx, top); c.rotate(0.06);
+    c.fillRect(-11, 0, 22, 74); c.restore();
+  }
+  c.fillRect(0, top, 1280, 15);
+  brush(c, 0, top, 1280, 15, 213, ['#4a3826', '#1e1509'], 30, 24);
+  // plank floor, puddles holding the lamplight, worn rug under the chart table
+  c.fillStyle = grad(c, 0, 318, 0, bot, [[0, '#5d4832'], [1, '#382818']]);
+  c.fillRect(0, 318, 1280, bot - 318);
+  brush(c, 0, 318, 1280, 68, 217, ['#6b543a', '#2c1e10'], 70, 34);
+  c.strokeStyle = 'rgba(24,16,9,0.6)'; c.lineWidth = 2.2;
+  for (let i = 0; i <= 16; i++) { c.beginPath(); c.moveTo(i * 80, 318); c.lineTo(i * 80 - 26, bot); c.stroke(); }
+  c.beginPath(); c.moveTo(0, 344); c.lineTo(1280, 344); c.moveTo(0, 366); c.lineTo(1280, 366); c.stroke();
+  for (const [px, pw] of [[300, 74], [612, 92], [1086, 66]]) {
+    ellipse(c, px, 356, pw, 6.5, 'rgba(150,205,205,0.30)');
+    ellipse(c, px - pw * 0.3, 354, pw * 0.42, 2.6, 'rgba(230,245,240,0.38)');
+  }
+  rr(c, 756, 338, 290, 30, 6); c.fillStyle = '#7e3542'; c.fill();
+  rr(c, 766, 343, 270, 20, 4); c.fillStyle = '#96505e'; c.fill();
+  c.strokeStyle = '#e8c87a'; c.lineWidth = 2;
+  rr(c, 766, 343, 270, 20, 4); c.stroke();
+  c.fillStyle = 'rgba(232,200,122,0.8)';
+  for (let i = 0; i < 9; i++) {
+    const dx = 786 + i * 29;
+    poly(c, [[dx, 346], [dx + 7, 353], [dx, 360], [dx - 7, 353]], 'rgba(232,200,122,0.8)');
+  }
+
+  // string lights sagging between the beams
+  for (let span = 0; span < 4; span++) {
+    const x0 = 30 + span * 320, x1 = x0 + 320;
+    c.strokeStyle = 'rgba(24,18,10,0.85)'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(x0, 52);
+    c.quadraticCurveTo((x0 + x1) / 2, 88, x1, 52); c.stroke();
+    for (let i = 1; i < 7; i++) {
+      const u = i / 7;
+      const lx = x0 + (x1 - x0) * u;
+      const ly = 52 + Math.sin(u * Math.PI) * 27 + Math.sin(t * 2 + span * 3 + i) * 1.4;
+      glow(c, lx, ly + 7, 24, 'rgba(255,196,92,0.95)', 0.62);
+      ellipse(c, lx, ly + 7, 3.6, 4.6, i % 2 ? '#ffd98a' : '#ffb37a');
+    }
+  }
+
+  // arched door back to the jetty, porthole glowing with the storm
+  c.fillStyle = '#1e1509';
+  c.beginPath();
+  c.moveTo(58, 346); c.lineTo(58, 168);
+  c.quadraticCurveTo(58, 118, 112, 118);
+  c.quadraticCurveTo(166, 118, 166, 168);
+  c.lineTo(166, 346); c.closePath(); c.fill();
+  c.fillStyle = '#4e6b5a';
+  c.beginPath();
+  c.moveTo(66, 346); c.lineTo(66, 170);
+  c.quadraticCurveTo(66, 127, 112, 127);
+  c.quadraticCurveTo(158, 127, 158, 170);
+  c.lineTo(158, 346); c.closePath(); c.fill();
+  brush(c, 66, 127, 92, 219, 223, ['#5d7f6b', '#3a5546'], 30, 18);
+  c.strokeStyle = 'rgba(20,32,24,0.7)'; c.lineWidth = 2.4;
+  for (const px of [89, 112, 135]) { c.beginPath(); c.moveTo(px, 140); c.lineTo(px, 346); c.stroke(); }
+  seaView(c, 88, 152, 48, 58, t, s.ship, f.lit, 227);
+  c.strokeStyle = '#c9a24d'; c.lineWidth = 4;
+  c.beginPath(); c.ellipse(112, 181, 27, 32, 0, 0, Math.PI * 2); c.stroke();
+  ellipse(c, 146, 272, 5, 5, '#c9a24d');
+  rr(c, 74, 300, 76, 22, 3); c.fillStyle = '#e9dfc6'; c.fill();
+  c.fillStyle = '#37506b'; c.font = '700 11px Georgia, serif'; c.textAlign = 'center';
+  c.fillText('← JETTY', 112, 315);
+  glow(c, 190, 150, 44, 'rgba(255,190,90,0.95)', 0.7);
+  rr(c, 182, 136, 16, 26, 3); c.fillStyle = '#3f4a3a'; c.fill();
+  rr(c, 186, 140, 8, 17, 2); c.fillStyle = '#ffd98a'; c.fill();
+
+  // harbour window: the Petrel pitching toward the rocks
+  seaView(c, 216, 84, 206, 168, t, s.ship, f.lit, 229);
+  windowFrame(c, 216, 84, 206, 168);
+  rr(c, 206, 252, 226, 12, 3); c.fillStyle = '#4a3220'; c.fill();
+  // gull feather keepsake resting on the sill (glint drawn by the game)
+  c.save(); c.translate(392, 246); c.rotate(-0.5);
+  ellipse(c, 0, 0, 15, 4.2, '#eef2f5');
+  c.strokeStyle = '#b9c6d2'; c.lineWidth = 1.6;
+  c.beginPath(); c.moveTo(-15, 0); c.lineTo(16, 0); c.stroke();
+  c.restore();
+  // barrels and coiled rope under the window
+  for (const bx of [238, 276]) {
+    const barrel = grad(c, bx, 0, bx + 34, 0, [[0, '#5d4832'], [0.45, '#7d6244'], [1, '#43301d']]);
+    rr(c, bx, 282, 34, 60, 7); c.fillStyle = barrel; c.fill();
+    c.strokeStyle = 'rgba(28,20,11,0.7)'; c.lineWidth = 3;
+    for (const yy of [298, 320]) { c.beginPath(); c.moveTo(bx, yy); c.lineTo(bx + 34, yy); c.stroke(); }
+  }
+  c.strokeStyle = '#a67c44'; c.lineWidth = 5.4;
+  for (let i = 0; i < 3; i++) {
+    c.beginPath(); c.ellipse(372, 336 - i * 8, 36 - i * 5, 9, 0, 0, Math.PI * 2); c.stroke();
+  }
+
+  // THE HANGING ROWBOAT, named for the cat, swaying in its slings
+  const sway = Math.sin(t * 0.9) * 0.016;
+  c.save(); c.translate(604, 196); c.rotate(sway);
+  c.strokeStyle = '#a67c44'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-118, -34); c.lineTo(-150, -148);
+  c.moveTo(118, -34); c.lineTo(150, -148);
+  c.moveTo(-30, -18); c.lineTo(-38, -148);
+  c.moveTo(52, -18); c.lineTo(60, -148);
+  c.stroke();
+  for (const px of [-150, -38, 60, 150]) {
+    ellipse(c, px, -146, 9, 9, '#3a3f4a');
+    ellipse(c, px, -146, 3.6, 3.6, '#c9a24d');
+  }
+  const hull = grad(c, 0, -46, 0, 34, [[0, '#2e6f6a'], [0.55, '#25605b'], [1, '#173f3c']]);
+  poly(c, [[-158, -40], [158, -40], [122, 26], [58, 40], [-58, 40], [-122, 26]], hull);
+  poly(c, [[-158, -40], [158, -40], [150, -24], [-150, -24]], '#e8e2d2');
+  poly(c, [[-138, 2], [138, 2], [128, 15], [-128, 15]], '#b5452f');
+  brush(c, -150, -38, 300, 74, 233, ['#3a857e', '#173f3c', '#e8e2d2'], 40, 26);
+  c.strokeStyle = 'rgba(14,34,32,0.75)'; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(-158, -40); c.lineTo(-122, 26); c.lineTo(-58, 40);
+  c.lineTo(58, 40); c.lineTo(122, 26); c.lineTo(158, -40); c.stroke();
+  // thwarts, oars shipped inside, a coil of line and the bailer
+  c.fillStyle = '#8a6544';
+  rr(c, -96, -44, 52, 9, 3); c.fill();
+  rr(c, -14, -44, 52, 9, 3); c.fill();
+  rr(c, 66, -44, 52, 9, 3); c.fill();
+  c.strokeStyle = '#a67c44'; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(-128, -52); c.lineTo(96, -60); c.stroke();
+  poly(c, [[96, -66], [132, -62], [98, -52]], '#c49a5e');
+  c.beginPath(); c.moveTo(-110, -38); c.lineTo(112, -46); c.stroke();
+  poly(c, [[112, -52], [146, -48], [114, -38]], '#c49a5e');
+  c.strokeStyle = '#c9a24d'; c.lineWidth = 4;
+  c.beginPath(); c.ellipse(22, -34, 20, 6.4, 0, 0, Math.PI * 2); c.stroke();
+  c.fillStyle = '#e8e2d2'; c.font = '700 21px Georgia, serif'; c.textAlign = 'center';
+  c.fillText('M I S O', 0, -4);
+  c.font = 'italic 10.5px Georgia, serif'; c.fillStyle = '#cfe0d8';
+  c.fillText('tender to the light · est. by cat', 0, 24);
+  c.restore();
+  // life ring and signal flags on the wall behind her
+  c.strokeStyle = '#e8e2d2'; c.lineWidth = 13;
+  c.beginPath(); c.arc(486, 128, 27, 0, Math.PI * 2); c.stroke();
+  c.strokeStyle = '#b5452f';
+  for (let i = 0; i < 4; i++) {
+    c.beginPath(); c.arc(486, 128, 27, i * Math.PI / 2 + 0.3, i * Math.PI / 2 + 0.95); c.stroke();
+  }
+  const flagCols = ['#b5452f', '#e8e2d2', '#37506b', '#e79a26', '#2e6f6a'];
+  c.strokeStyle = 'rgba(24,18,10,0.8)'; c.lineWidth = 1.8;
+  c.beginPath(); c.moveTo(700, 96); c.quadraticCurveTo(748, 112, 796, 96); c.stroke();
+  for (let i = 0; i < 5; i++) {
+    const fx = 706 + i * 19, fy = 100 + Math.sin(i / 4 * Math.PI) * 7;
+    const wave = Math.sin(t * 3.4 + i * 1.5) * 2.4;
+    poly(c, [[fx, fy], [fx + 15, fy + 2 + wave], [fx + 7, fy + 17]], flagCols[i]);
+  }
+
+  // THE TIDE CLOCK: flood, high, ebb, low — hand creeps toward storm tide
+  const done = [f.gotWrench, f.gotCloth, f.valveOpen, f.oilFull, f.lensClean,
+    f.reservoirFull, f.radioed, f.gotTwine, f.buoyLaunched, f.signalled]
+    .filter(Boolean).length;
+  const tideU = f.lit ? 1 : Math.min(0.96, 0.52 + done * 0.045);
+  glow(c, 902, 132, 92, 'rgba(255,205,110,0.9)', 0.42);
+  ellipse(c, 902, 132, 66, 66, '#2c2114');
+  ellipse(c, 902, 132, 58, 58, '#e9dfc6');
+  ellipse(c, 902, 132, 50, 50, '#f4ecd8');
+  // painted tide arc: blue rising to the red midnight mark
+  c.lineWidth = 9; c.lineCap = 'round';
+  c.strokeStyle = '#7fb2c9';
+  c.beginPath(); c.arc(902, 132, 42, Math.PI * 0.75, Math.PI * 1.5); c.stroke();
+  c.strokeStyle = '#37506b';
+  c.beginPath(); c.arc(902, 132, 42, Math.PI * 1.5, Math.PI * 1.92); c.stroke();
+  c.strokeStyle = '#b5452f';
+  c.beginPath(); c.arc(902, 132, 42, Math.PI * 1.92, Math.PI * 2.02); c.stroke();
+  c.fillStyle = '#37506b'; c.font = '700 10px Georgia, serif'; c.textAlign = 'center';
+  c.fillText('FLOOD', 902, 90);
+  c.fillText('HIGH', 944, 136);
+  c.fillText('EBB', 902, 182);
+  c.fillText('LOW', 860, 136);
+  // moon phase in the dial's heart
+  ellipse(c, 902, 112, 11, 11, '#37506b');
+  ellipse(c, 898, 110, 9, 9, '#e8eef7');
+  const handA = Math.PI * 0.75 + tideU * Math.PI * 1.27;
+  c.strokeStyle = '#26303c'; c.lineWidth = 4.4;
+  c.beginPath(); c.moveTo(902, 132);
+  c.lineTo(902 + Math.cos(handA) * 38, 132 + Math.sin(handA) * 38); c.stroke();
+  ellipse(c, 902, 132, 5.4, 5.4, '#c9a24d');
+  c.fillStyle = '#6b5a40'; c.font = 'italic 10px Georgia, serif';
+  c.fillText('tide clock · storm tide at midnight', 902, 212);
+
+  // CHART TABLE: the channel, the rocks, the safe road drawn in red
+  c.fillStyle = '#4a3220';
+  rr(c, 786, 268, 232, 16, 4); c.fill();
+  c.fillRect(798, 284, 14, 58); c.fillRect(992, 284, 14, 58);
+  c.fillRect(798, 316, 208, 9);
+  brush(c, 786, 268, 232, 74, 239, ['#5d4128', '#33220f'], 26, 18);
+  c.save(); c.translate(902, 248); c.rotate(-0.015);
+  rr(c, -112, -40, 224, 70, 4); c.fillStyle = '#e9dfc6'; c.fill();
+  c.strokeStyle = '#8a6544'; c.lineWidth = 2.2; rr(c, -112, -40, 224, 70, 4); c.stroke();
+  // chart sea, headland, rocks, channel line, buoy and ship marks
+  c.fillStyle = '#b9d2de'; c.fillRect(-106, -34, 212, 58);
+  poly(c, [[-98, 22], [-98, -6], [-52, -16], [-20, 4], [-34, 22]], '#d8c9a2');
+  poly(c, [[58, 22], [74, -2], [90, 10], [98, 22]], '#8a7a5a');
+  poly(c, [[34, 22], [44, 6], [56, 22]], '#9a8a68');
+  c.strokeStyle = '#b5452f'; c.lineWidth = 2.6; c.setLineDash([6, 4]);
+  c.beginPath(); c.moveTo(88, -20); c.quadraticCurveTo(30, 2, -44, -12); c.stroke();
+  c.setLineDash([]);
+  ellipse(c, 16, -2, 6, 6, '#c85a2e');
+  ellipse(c, 16, -2, 2.4, 2.4, '#ffd98a');
+  c.fillStyle = '#37506b'; c.font = '700 8px Georgia, serif'; c.textAlign = 'center';
+  c.fillText('BUOY', 16, 12);
+  c.fillText('PETREL →', 76, -22);
+  c.fillText('TIDEGLASS', -66, 14);
+  // compass rose
+  c.save(); c.translate(-78, -16);
+  for (let i = 0; i < 8; i++) {
+    c.rotate(Math.PI / 4);
+    poly(c, [[0, -13], [3, 0], [-3, 0]], i % 2 ? '#8a6544' : '#37506b');
+  }
+  c.restore();
+  c.restore();
+  // dividers, mug of tea gone cold, brass compass keepsake
+  c.strokeStyle = '#8a94a0'; c.lineWidth = 2.6; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(838, 240); c.lineTo(822, 264); c.moveTo(838, 240); c.lineTo(856, 262); c.stroke();
+  ellipse(c, 838, 238, 4, 4, '#c9a24d');
+  rr(c, 964, 246, 22, 20, 4); c.fillStyle = '#b5452f'; c.fill();
+  c.strokeStyle = '#8a3324'; c.lineWidth = 3;
+  c.beginPath(); c.arc(990, 256, 7, -1.2, 1.2); c.stroke();
+  ellipse(c, 975, 247, 10, 3, '#5d3a22');
+  ellipse(c, 930, 262, 11, 11, '#c9a24d');
+  ellipse(c, 930, 262, 8, 8, '#e9dfc6');
+  c.strokeStyle = '#b5452f'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(930, 262); c.lineTo(935, 255); c.stroke();
+  sparkle(c, 930, 252, t, 0.8);
+
+  // KEEPER'S STORES SHELF: jars, bottles, books — and the tarred twine
+  c.fillStyle = '#3d2817';
+  c.fillRect(1046, 96, 12, 246); c.fillRect(1234, 96, 12, 246);
+  for (const sy of [150, 216, 282]) {
+    rr(c, 1040, sy, 212, 12, 3); c.fillStyle = '#5d4128'; c.fill();
+    brush(c, 1040, sy, 212, 12, 241 + sy, ['#755433', '#43301d'], 12, 14);
+  }
+  const jarCols = ['#7fb2c9', '#a8c69a', '#e0b48a', '#c98a8a', '#9ab6d8'];
+  for (let i = 0; i < 5; i++) {
+    const jx = 1064 + i * 38;
+    rr(c, jx, 112, 28, 38, 6);
+    c.fillStyle = jarCols[i]; c.globalAlpha = 0.82; c.fill(); c.globalAlpha = 1;
+    rr(c, jx + 3, 104, 22, 10, 3); c.fillStyle = '#8a6544'; c.fill();
+    ellipse(c, jx + 9, 124, 4, 9, 'rgba(255,255,255,0.4)');
+  }
+  const bookCols = ['#7e3542', '#37506b', '#2e6f6a', '#b5452f', '#6b5a40', '#4a5d50'];
+  for (let i = 0; i < 6; i++) {
+    const bx = 1062 + i * 24, bh = 40 + (i % 3) * 6;
+    rr(c, bx, 216 - bh, 19, bh, 2); c.fillStyle = bookCols[i]; c.fill();
+    c.fillStyle = 'rgba(232,200,122,0.85)';
+    c.fillRect(bx + 3, 216 - bh + 7, 13, 2.4);
+    c.fillRect(bx + 3, 216 - bh + 13, 13, 2.4);
+  }
+  glow(c, 1230, 190, 40, 'rgba(255,190,90,0.95)', 0.72);
+  rr(c, 1220, 174, 20, 30, 3); c.fillStyle = '#3f4a3a'; c.fill();
+  rr(c, 1224, 178, 12, 20, 2); c.fillStyle = '#ffd98a'; c.fill();
+  // spare wicks, oil tins and the labelled twine crate
+  for (let i = 0; i < 3; i++) {
+    rr(c, 1062 + i * 36, 248, 28, 34, 4);
+    c.fillStyle = ['#5d7a8a', '#8494a0', '#6b8a9a'][i]; c.fill();
+    ellipse(c, 1076 + i * 36, 262, 6, 7.5, '#f0b63c');
+  }
+  c.fillStyle = '#5d4128'; rr(c, 1176, 300, 70, 42, 4); c.fill();
+  brush(c, 1176, 300, 70, 42, 251, ['#755433', '#43301d'], 16, 14);
+  c.strokeStyle = 'rgba(30,20,11,0.7)'; c.lineWidth = 2.4;
+  rr(c, 1176, 300, 70, 42, 4); c.stroke();
+  rr(c, 1186, 310, 50, 22, 2); c.fillStyle = '#e9dfc6'; c.fill();
+  c.fillStyle = '#37506b'; c.font = '700 10px Georgia, serif'; c.textAlign = 'center';
+  c.fillText('TWINE', 1211, 325);
+  if (!f.gotTwine) {
+    // the tarred twine spool itself, fat and ready on the middle shelf
+    glow(c, 1152, 196, 42, 'rgba(255,205,110,0.95)', 0.55);
+    drawItemIcon(c, 'twine', 1152, 192, 1.5);
+    sparkle(c, 1174, 168, t, 1.7);
+    rr(c, 1108, 222, 88, 19, 3); c.fillStyle = '#e9dfc6'; c.fill();
+    c.strokeStyle = '#5d4a22'; c.lineWidth = 2; rr(c, 1108, 222, 88, 19, 3); c.stroke();
+    c.fillStyle = '#37506b'; c.font = '700 9.5px Georgia, serif';
+    c.fillText('TARRED TWINE', 1152, 235);
+  } else {
+    rr(c, 1096, 186, 112, 20, 3); c.fillStyle = '#e9dfc6'; c.fill();
+    c.strokeStyle = '#5d4a22'; c.lineWidth = 2; rr(c, 1096, 186, 112, 20, 3); c.stroke();
+    c.fillStyle = '#37506b'; c.font = '700 9.5px Georgia, serif'; c.textAlign = 'center';
+    c.fillText('TWINE: GONE TO SEA', 1152, 199);
+  }
+  // cat paw prints crossing the floorboards toward the chart table
+  c.fillStyle = 'rgba(230,240,235,0.35)';
+  for (let i = 0; i < 6; i++) {
+    const px = 440 + i * 56, py = 352 + (i % 2) * 12;
+    ellipse(c, px, py, 5, 4, 'rgba(230,240,235,0.35)');
+    ellipse(c, px - 5, py - 5, 2, 2.4, 'rgba(230,240,235,0.35)');
+    ellipse(c, px + 1, py - 6, 2, 2.4, 'rgba(230,240,235,0.35)');
+    ellipse(c, px + 6, py - 5, 2, 2.4, 'rgba(230,240,235,0.35)');
+  }
+  vignette(c);
+  dustMotes(c, t, 257);
+}
+
 // ---------------------------------------------------------------- item icons
 export function drawItemIcon(c, id, x, y, scale = 1, full = false) {
   c.save();
@@ -1394,6 +1730,21 @@ export function drawItemIcon(c, id, x, y, scale = 1, full = false) {
     c.strokeStyle = '#e8c87a'; c.lineWidth = 2.6; c.lineCap = 'round';
     c.beginPath(); c.moveTo(13, -12); c.lineTo(20, -24); c.stroke();
     ellipse(c, 20.5, -25, 3.2, 4, '#7e2f22');
+  } else if (id === 'twine') {
+    // tarred twine on a wooden spool, loose end curling away
+    rr(c, -15, -20, 30, 7, 3); c.fillStyle = '#8a6544'; c.fill();
+    rr(c, -15, 13, 30, 7, 3); c.fillStyle = '#8a6544'; c.fill();
+    const spool = grad(c, -13, 0, 13, 0, [[0, '#6b4a2a'], [0.45, '#a67c44'], [1, '#54381e']]);
+    rr(c, -13, -14, 26, 28, 6); c.fillStyle = spool; c.fill();
+    c.strokeStyle = 'rgba(46,30,14,0.75)'; c.lineWidth = 2.2;
+    for (let i = 0; i < 5; i++) {
+      c.beginPath(); c.moveTo(-13, -9 + i * 5.5);
+      c.quadraticCurveTo(0, -6 + i * 5.5, 13, -9 + i * 5.5); c.stroke();
+    }
+    c.strokeStyle = '#c49a5e'; c.lineWidth = 2.8; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(12, 6); c.quadraticCurveTo(24, 10, 21, 20);
+    c.quadraticCurveTo(19, 26, 13, 24); c.stroke();
+    ellipse(c, -5, -16, 3, 2, '#ffe9b0');
   } else if (id === 'flare') {
     c.save(); c.rotate(0.5);
     rr(c, -7, -4, 14, 30, 3); c.fillStyle = '#b5452f'; c.fill();
